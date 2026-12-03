@@ -122,7 +122,7 @@ class AACYouTubePlayer extends SvgPlus {
 
     async loadVideo(url) {
         const id = YouTubePlayer.getVideoId(url);
-        const time = Number(YouTubePlayer.getVideoStartTime(url)) || 0;
+        const time = YouTubePlayer.getVideoStartTime(url);
         if (!id) throw new Error(`Not a YouTube URL: ${url}`);
         // set before loading so the state is correct straight away
         this.#state = {...this.#state, video: url, playing: true, time, id: null};

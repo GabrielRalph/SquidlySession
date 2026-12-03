@@ -170,7 +170,8 @@ class YouTubePlayerBASE extends SvgPlus {
         let startTime = 0;
         try {
             const u = new URL(url);
-            startTime = u.searchParams.get("t")
+            startTime = Number(u.searchParams.get("t"));
+            startTime = Number.isNaN(startTime) ? 0 : startTime;
         } catch {}
         return startTime;
     }
