@@ -450,7 +450,9 @@ export class ShareContentView extends OccupiableWindow {
         this._remoteStatusCode = statusCode;
         this.remoteControlAction.toggleAttribute("i-hidden", !(enabled && isReceiver && surface === "window"));
         this.remoteControlAction.symbol = statusCode === "ready" ? "pause" : "play";
-        this.remoteControlAction.props = {hint: statusCode === "ready" ? "Pause remote control" : "Resume remote control"};
+        const choosing = ["window_selection_pending", "window_selection_required"].includes(statusCode);
+        this.remoteControlAction.disabled = statusCode === "window_selection_pending";
+        this.remoteControlAction.props = {hint: choosing ? "Choose window" : statusCode === "ready" ? "Pause remote control" : "Resume remote control"};
         this.remoteControlNotice.hidden = !enabled || statusCode === "ready";
         if (enabled && statusCode !== "ready") {
             const copy = remoteControlStatusCopy(statusCode, isReceiver);

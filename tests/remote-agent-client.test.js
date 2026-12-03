@@ -39,3 +39,85 @@ test('identifies each connection, updates changed metadata, and honors menu disc
     globalThis.WebSocket = original;
   }
 });
+
+function withConfirmationClient(run) {
+  const original = globalThis.WebSocket;
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    sent = [];
+    constructor() { sockets.push(this); }
+    send(raw) { this.sent.push(JSON.parse(raw)); }
+    close() { this.readyState = 3; }
+    open() { this.readyState = 1; this.onopen(); }
+    receive(data) { this.onmessage({data: JSON.stringify(data)}); }
+  }
+  globalThis.WebSocket = Socket;
+  const client = new RemoteAgentClient();
+  try {
+    client.connect();
+    sockets[0].open();
+    client.matchSurface({surface: 'window', width: 1470, height: 1720});
+    run(client, sockets);
+  } finally {
+    client.disconnect();
+    globalThis.WebSocket = original;
+  }
+}
+
+test('window control waits for native confirmation and then refreshes by selected ID', () => {
+  withConfirmationClient((client, [socket]) => {
+    assert.equal(socket.sent.some(m => m.type === 'surface.match'), false);
+    socket.receive({type: 'screen.info', windowConfirmation: true});
+    assert.equal(socket.sent.at(-1).type, 'surface.select');
+    assert.equal(client.bounds, null);
+    client._sendMatch();
+    assert.equal(socket.sent.filter(m => m.type === 'surface.select').length, 1);
+    socket.receive({type: 'surface.select', ok: true, id: 42, x: 10, y: 20,
+      width: 735, height: 860, guardedInput: true, foregroundControl: true, controlAllowed: true});
+    assert.equal(client.surfaceId, 42);
+    assert.equal(client.statusCode, 'ready');
+    client._sendMatch();
+    assert.equal(socket.sent.at(-1).type, 'surface.match');
+    assert.equal(socket.sent.at(-1).id, 42);
+  });
+});
+
+test('cancelling native selection never falls back to size matching or auto-reopens', () => {
+  withConfirmationClient((client, [socket]) => {
+    socket.receive({type: 'screen.info', windowConfirmation: true});
+    socket.receive({type: 'surface.select', ok: false, pauseReason: 'window_selection_required'});
+    client._sendMatch();
+    assert.equal(client.bounds, null);
+    assert.equal(socket.sent.filter(m => m.type === 'surface.select').length, 1);
+    assert.equal(socket.sent.some(m => m.type === 'surface.match'), false);
+    client.resumeControl();
+    assert.equal(socket.sent.filter(m => m.type === 'surface.select').length, 2);
+  });
+});
+
+test('old agents are rejected for window control instead of guessing by dimensions', () => {
+  withConfirmationClient((client, [socket]) => {
+    socket.receive({type: 'screen.info', ok: true});
+    assert.equal(client.statusCode, 'agent_update_required');
+    assert.equal(socket.sent.some(m => m.type === 'surface.match' || m.type === 'surface.select'), false);
+  });
+});
+
+test('a new connection requires new local confirmation', () => {
+  withConfirmationClient((client, sockets) => {
+    const socket = sockets[0];
+    socket.receive({type: 'screen.info', windowConfirmation: true});
+    socket.receive({type: 'surface.select', ok: true, id: 42, x: 10, y: 20,
+      width: 735, height: 860, guardedInput: true, foregroundControl: true, controlAllowed: true});
+    client.disconnect();
+    client.connect();
+    sockets[1].open();
+    client.matchSurface({surface: 'window', width: 1470, height: 1720});
+    sockets[1].receive({type: 'screen.info', windowConfirmation: true});
+    assert.equal(client.surfaceId, null);
+    assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
+  });
+});

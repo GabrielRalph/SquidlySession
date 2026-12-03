@@ -26,6 +26,9 @@ export class RemoteAgentClient {
     this.statusCode = "checking";
     this._matchReq = null;
     this._surfaceId = null;
+    this._windowConfirmation = null;
+    this._selectionRequested = false;
+    this._selectionAttempted = false;
     this._matchTimer = 0;
     this._ws = null;
     this._wanted = false;
@@ -60,6 +63,9 @@ export class RemoteAgentClient {
     this.statusCode = "checking";
     this._matchReq = null;
     this._surfaceId = null;
+    this._windowConfirmation = null;
+    this._selectionRequested = false;
+    this._selectionAttempted = false;
     this._presentationAction = null;
     this._resumeRequired = false;
     const ws = this._ws;
@@ -131,7 +137,11 @@ export class RemoteAgentClient {
   _sendMatch() {
     this._identifySession();
     const req = this._matchReq;
-    if (!req) return;
+    if (!req || this._selectionRequested) return;
+    if (req.surface === "window" && this._surfaceId == null) {
+      if (!this._selectionAttempted) this.selectWindow();
+      return;
+    }
     this.send({
       type: "surface.match",
       surface: req.surface,
@@ -143,7 +153,26 @@ export class RemoteAgentClient {
     });
   }
 
+  selectWindow() {
+    if (!this.connected || this._selectionRequested) return false;
+    if (this._windowConfirmation !== true) {
+      if (this._windowConfirmation === false) {
+        this.statusCode = "agent_update_required";
+        this._emitStatus();
+      }
+      return false;
+    }
+    this._selectionRequested = true;
+    this._selectionAttempted = true;
+    this._surfaceId = null;
+    this.bounds = null;
+    this.statusCode = "window_selection_pending";
+    this._emitStatus();
+    return this.send({type: "surface.select"});
+  }
+
   resumeControl() {
+    if (this._matchReq?.surface === "window" && this._surfaceId == null) return this.selectWindow();
     return this._presentationCommand("surface.activate", "preparing_window");
   }
 
@@ -219,6 +248,10 @@ export class RemoteAgentClient {
       if (wasOurs) this._ws = null;
       this.bounds = null;
       this.statusCode = "agent_offline";
+      this._surfaceId = null;
+      this._windowConfirmation = null;
+      this._selectionRequested = false;
+      this._selectionAttempted = false;
       this._presentationAction = null;
       this._clearMatchTimer();
       if (!this._wanted) {
@@ -237,7 +270,20 @@ export class RemoteAgentClient {
       return;
     }
     if (!data) return;
-    const surfaceReply = ["surface.match", "surface.activate", "surface.pause"].includes(data.type);
+    if (data.type === "screen.info") {
+      this._windowConfirmation = data.windowConfirmation === true;
+      if (this._matchReq) this._sendMatch();
+      return;
+    }
+    if (data.type === "surface.select") {
+      if (data.pauseReason === "window_selection_pending") {
+        this.statusCode = "window_selection_pending";
+        this._emitStatus();
+        return;
+      }
+      this._selectionRequested = false;
+    }
+    const surfaceReply = ["surface.match", "surface.activate", "surface.pause", "surface.select"].includes(data.type);
     if (surfaceReply && this._presentationAction && data.type !== this._presentationAction) return;
     if (data.type === this._presentationAction) this._presentationAction = null;
     if (!surfaceReply) {
