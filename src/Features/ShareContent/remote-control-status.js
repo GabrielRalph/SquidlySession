@@ -4,7 +4,7 @@ export const RC_STATUS_KEY = "status";
 export function remoteControlStatusCopy(code, isSharer) {
   const action = {
     window_selection_pending: ["Waiting for window confirmation", isSharer
-      ? "Choose the same window you are sharing in the RemoteAgent dialog, then allow control."
+      ? "Point to the shared window on your desktop, click it, then select Allow control in RemoteAgent."
       : "Waiting for the sharer to confirm the window in RemoteAgent."],
     window_selection_required: ["Window confirmation required", isSharer
       ? "Select Choose window to open RemoteAgent and confirm the shared window."
