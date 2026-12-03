@@ -1,3 +1,4 @@
+import { remoteControlStatusCopy } from "../ShareContent/remote-control-status.js";
 import { SvgPlus } from "../../SvgPlus/4.js";
 import { GridCard, GridIcon, GridLayout } from "../../Utilities/GridLayout/grid-icons.js";
 import { WhiteBoardTools } from "./whiteboard-tools.js";
@@ -355,6 +356,23 @@ export class ShareContentView extends OccupiableWindow {
         const dispatch = (name, e) => this.root.dispatchEvent(new AccessEvent(name, e));
         this.tools = this.root.createChild(ShareContentTools, {}, this.whiteboard, this.display, dispatch);
 
+        this.content.onRemoteInput = (detail) => {
+            this.root.dispatchEvent(new CustomEvent("rc-input", {detail}));
+        };
+        [this.remoteControlButton, this.remoteControlAction] =
+            this.tools.shareTools.addGridIcons([
+                {symbol: "control", props: {hint: "Remote control"}, events: {
+                    "access-click": (e) => dispatch("remote-control", e)
+                }},
+                {symbol: "pause", props: {hint: "Pause remote control"}, events: {
+                    "access-click": (e) => dispatch(this._remoteStatusCode === "ready" ? "rc-pause" : "rc-resume", e)
+                }},
+            ], 0, 6);
+        this.remoteControlNotice = contentArea.createChild("div", {class: "remote-control-notice"});
+        this.remoteControlNoticeTitle = this.remoteControlNotice.createChild("strong");
+        this.remoteControlNoticeDetail = this.remoteControlNotice.createChild("span");
+        this.setRemoteControl();
+
         // the aac button in the text options gets text with the aac grid,
         // returning to this window afterwards
         this.tools.whiteboardTools.getText = async () => {
@@ -417,6 +435,29 @@ export class ShareContentView extends OccupiableWindow {
     /** @param {number} value 1 based pdf page */
     set page(value) { this.display.page = value; }
     get page() { return this.display.page; }
+
+    setRemoteControl(state = {}) {
+        const streaming = this.contentType === "stream";
+        const {enabled = false, isController = false, isReceiver = false,
+            statusCode = "checking", surface} = state;
+        this.root.toggleAttribute("remote-control-controller", isController);
+        this.whiteboard.disabled = isController;
+        this.tools.modeIcon.disabled = isController;
+        if (isController && this.tools.annotating) this.tools.annotating = false;
+        this.content.setRemoteInput(isController && statusCode === "ready");
+        this.remoteControlButton.toggleAttribute("i-hidden", !streaming || this.display.streamUser === this.shareContent?.sdata.me);
+        this.remoteControlButton.toggleAttribute("on", enabled);
+        this._remoteStatusCode = statusCode;
+        this.remoteControlAction.toggleAttribute("i-hidden", !(enabled && isReceiver && surface === "window"));
+        this.remoteControlAction.symbol = statusCode === "ready" ? "pause" : "play";
+        this.remoteControlAction.props = {hint: statusCode === "ready" ? "Pause remote control" : "Resume remote control"};
+        this.remoteControlNotice.hidden = !enabled || statusCode === "ready";
+        if (enabled && statusCode !== "ready") {
+            const copy = remoteControlStatusCopy(statusCode, isReceiver);
+            this.remoteControlNoticeTitle.textContent = copy.title;
+            this.remoteControlNoticeDetail.textContent = copy.detail;
+        }
+    }
 
     /** @param {?MediaStream} stream @param {string} user */
     setStream(stream, user) {

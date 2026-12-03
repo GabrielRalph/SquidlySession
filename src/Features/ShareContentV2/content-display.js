@@ -1,3 +1,4 @@
+import { CLICK_SLOP_NORM, buttonName, clientToNorm, wheelToLines } from "../ShareContent/remote-control-protocol.js";
 import { delay, makeLogger } from "../../Utilities/usefull-funcs.js";
 import { SvgPlus } from "../../SvgPlus/4.js"
 import * as PDF from "./pdfjs/pdf.mjs"
@@ -140,6 +141,122 @@ class ContentFrame extends SvgPlus {
             default: return this.blank;
         }
     }
+  setRemoteInput(on) {
+    const next = !!on;
+    this._remoteInput = next;
+    this.toggleAttribute("remote-control", next);
+    if (next && !this._rcBound) this._bindRemoteInput();
+    else if (!next && this._rcBound) this._unbindRemoteInput();
+  }
+
+  _eventNorm(e) {
+    return clientToNorm(e.clientX, e.clientY, this.streamCanvas.getBoundingClientRect());
+  }
+
+  _emitRemote(detail) {
+    if (this.onRemoteInput instanceof Function) this.onRemoteInput(detail);
+  }
+
+  _bindRemoteInput() {
+    this._rcBound = true;
+    this._rcPressStart = null;
+    this._rcButton = "left";
+    this._rcPressed = false;
+    this._rcSentDown = false;
+    this._rcLastClick = null;
+
+    this._onRcPointerDown = (e) => {
+      if (!this._remoteInput) return;
+      const mapped = this._eventNorm(e);
+      if (!mapped) return;
+      e.preventDefault();
+      this._rcPressed = true;
+      this._rcSentDown = false;
+      this._rcPressStart = mapped;
+      this._rcButton = buttonName(e.button);
+      this.setPointerCapture?.(e.pointerId);
+      this._emitRemote({ type: "pointerdown", ...mapped, button: this._rcButton });
+    };
+
+    this._onRcPointerMove = (e) => {
+      if (!this._remoteInput) return;
+      const mapped = this._eventNorm(e);
+      if (!mapped) return;
+      let drag = false;
+      if (this._rcPressed && this._rcPressStart && !this._rcSentDown) {
+        const dist = Math.hypot(mapped.nx - this._rcPressStart.nx, mapped.ny - this._rcPressStart.ny);
+        if (dist > CLICK_SLOP_NORM) {
+          drag = true;
+          this._rcSentDown = true;
+        }
+      }
+      this._emitRemote({
+        type: "pointermove",
+        ...mapped,
+        button: this._rcButton,
+        drag,
+        start: this._rcPressStart,
+      });
+    };
+
+    this._onRcPointerUp = (e) => {
+      if (!this._remoteInput || !this._rcPressed) return;
+      const mapped = this._eventNorm(e) || this._rcPressStart;
+      this._rcPressed = false;
+      if (mapped) {
+        const now = performance.now();
+        const previous = this._rcLastClick;
+        const isDouble = !this._rcSentDown && previous
+          && previous.button === this._rcButton
+          && now - previous.time <= 500
+          && Math.hypot(mapped.nx - previous.nx, mapped.ny - previous.ny) <= CLICK_SLOP_NORM;
+        const clicks = isDouble ? 2 : 1;
+        this._emitRemote({ type: "pointerup", ...mapped, button: this._rcButton, clicks });
+        this._rcLastClick = this._rcSentDown ? null : { ...mapped, button: this._rcButton, time: now };
+      }
+      this._rcSentDown = false;
+      this._rcPressStart = null;
+      if (e && this.hasPointerCapture?.(e.pointerId)) {
+        this.releasePointerCapture(e.pointerId);
+      }
+    };
+
+    this._onRcContext = (e) => {
+      if (this._remoteInput) e.preventDefault();
+    };
+
+    this._onRcWheel = (e) => {
+      if (!this._remoteInput) return;
+      e.preventDefault();
+      const mapped = this._eventNorm(e);
+      if (!mapped) return;
+      this._emitRemote({
+        type: "scroll",
+        ...mapped,
+        dx: wheelToLines(e.deltaX),
+        dy: wheelToLines(e.deltaY),
+      });
+    };
+
+    this.addEventListener("pointerdown", this._onRcPointerDown);
+    this.addEventListener("pointermove", this._onRcPointerMove);
+    this.addEventListener("pointerup", this._onRcPointerUp);
+    this.addEventListener("pointercancel", this._onRcPointerUp);
+    this.addEventListener("contextmenu", this._onRcContext);
+    this.addEventListener("wheel", this._onRcWheel, { passive: false });
+  }
+
+  _unbindRemoteInput() {
+    this._rcBound = false;
+    this._rcPressed = false;
+    this.removeEventListener("pointerdown", this._onRcPointerDown);
+    this.removeEventListener("pointermove", this._onRcPointerMove);
+    this.removeEventListener("pointerup", this._onRcPointerUp);
+    this.removeEventListener("pointercancel", this._onRcPointerUp);
+    this.removeEventListener("contextmenu", this._onRcContext);
+    this.removeEventListener("wheel", this._onRcWheel);
+  }
+
 }
 
 /** Blurred overlay with a file icon that fills up with upload/load progress */
