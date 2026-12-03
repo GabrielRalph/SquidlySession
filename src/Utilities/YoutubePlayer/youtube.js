@@ -166,14 +166,49 @@ class YouTubePlayerBASE extends SvgPlus {
         }
     }
 
+    /**
+     * Extracts the start time, in seconds, from a YouTube URL. Reads the
+     * "t" or "start" query parameter, or a "#t=" hash, in any of the forms
+     * YouTube uses: "90", "90s", "1m30s", "1h2m3s" (or "1:30", "1:02:03").
+     * @param {string} url
+     * @returns {number} the start time in seconds, 0 if there is none
+     */
     static getVideoStartTime(url) {
-        let startTime = 0;
+        let timeString = null;
         try {
             const u = new URL(url);
-            startTime = Number(u.searchParams.get("t"));
-            startTime = Number.isNaN(startTime) ? 0 : startTime;
+            const hash = new URLSearchParams(u.hash.slice(1));
+            timeString = u.searchParams.get("t") ?? u.searchParams.get("start") ?? hash.get("t");
         } catch {}
-        return startTime;
+        return YouTubePlayerBASE.parseTime(timeString);
+    }
+
+    /**
+     * Parses a YouTube time string ("90", "90s", "1m30s", "1h2m3s",
+     * "1:30" or "1:02:03") into seconds.
+     * @param {?string} timeString
+     * @returns {number} seconds, 0 if the string is not a valid time
+     */
+    static parseTime(timeString) {
+        if (typeof timeString !== "string") return 0;
+        const str = timeString.trim().toLowerCase();
+
+        // plain seconds, e.g. "90" or "90.5"
+        if (/^\d+(\.\d+)?$/.test(str)) return Number(str);
+
+        // "1h2m3s", "1m30s", "90s" (each part optional, at least one present)
+        const hms = str.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/);
+        if (hms && (hms[1] || hms[2] || hms[3])) {
+            const [, h = 0, m = 0, s = 0] = hms;
+            return Number(h) * 3600 + Number(m) * 60 + Number(s);
+        }
+
+        // "1:30" or "1:02:03"
+        if (/^\d+(:\d{1,2}){1,2}$/.test(str)) {
+            return str.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+        }
+
+        return 0;
     }
 }
 
