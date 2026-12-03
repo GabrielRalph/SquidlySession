@@ -50,7 +50,7 @@ function withConfirmationClient(run) {
     sent = [];
     constructor() { sockets.push(this); }
     send(raw) { this.sent.push(JSON.parse(raw)); }
-    close() { this.readyState = 3; }
+    close(code, reason) { this.closeInfo = {code, reason}; this.readyState = 3; }
     open() { this.readyState = 1; this.onopen(); }
     receive(data) { this.onmessage({data: JSON.stringify(data)}); }
   }
@@ -120,4 +120,33 @@ test('a new connection requires new local confirmation', () => {
     assert.equal(client.surfaceId, null);
     assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
   });
+});
+
+test('intentional disconnect sends a diagnostic close reason to the Agent', () => {
+  withConfirmationClient((client, [socket]) => {
+    client.disconnect('capture_source_changed');
+    assert.equal(socket.closeInfo.code, 1000);
+    assert.equal(socket.closeInfo.reason, 'capture_source_changed');
+    assert.equal(client._wanted, false);
+    assert.equal(client._reconnectTimer, 0);
+  });
+});
+
+test('unexpected socket close logs its code and reconnect decision', () => {
+  const original = console.warn;
+  const entries = [];
+  console.warn = (...args) => entries.push(args);
+  try {
+    withConfirmationClient((client, [socket]) => {
+      socket.readyState = 3;
+      socket.onclose({code: 1006, reason: '', wasClean: false});
+      const diagnostic = entries.find(([label]) => label === 'remote-agent connection closed')[1];
+      assert.equal(diagnostic.code, 1006);
+      assert.equal(diagnostic.wasClean, false);
+      assert.equal(diagnostic.reconnectWanted, true);
+      assert.ok(client._reconnectTimer);
+    });
+  } finally {
+    console.warn = original;
+  }
 });

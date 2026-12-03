@@ -14,7 +14,8 @@ function setup(pick) {
     kind = 'video';
     stopped = false;
     stop() { this.stopped = true; }
-    getSettings() { return {displaySurface: 'window', width: 800, height: 600}; }
+    settings = {displaySurface: 'window', width: 800, height: 600, deviceId: 'capture-1'};
+    getSettings() { return {...this.settings}; }
   }
   class Stream {
     tracks = [new Track()];
@@ -65,7 +66,7 @@ test('V2 captures through browser, retains audio and revokes old control before 
 test('cancelled browser picker preserves the previous stream and control', async () => {
   const {feature, previous, writes} = setup(async options => {
     assert.equal(options.audio, true);
-    assert.equal(options.surfaceSwitching, 'include');
+    assert.equal(options.surfaceSwitching, 'exclude');
     throw new Error('cancelled');
   });
   const state = {enabled: true};
@@ -82,6 +83,7 @@ test('browser source changes revoke control; old tracks cannot revoke a new shar
   await feature.shareScreen();
   writes.length = 0;
   feature._rcState = {enabled: true};
+  stream.getVideoTracks()[0].settings.deviceId = 'capture-2';
   stream.getVideoTracks()[0].dispatchEvent(new Event('configurationchange'));
   assert.equal(feature._rcState, null);
   assert.equal(writes[0][0], 'remote-control');
@@ -171,4 +173,46 @@ test('V2 routes a controller click over WebRTC into the browser-matched agent su
   controller._rcPublisher.pressed = true;
   controller._onRemoteInput({type: 'pointerup', nx: 0.25, ny: 0.5, button: 'left', clicks: 1});
   assert.equal(sent.length, 1);
+});
+
+test('same-source resolution and frame-rate changes preserve remote control', async () => {
+  const {feature, stream, writes} = setup();
+  await feature.shareScreen();
+  const state = {enabled: true, sharer: 'me', controller: 'them'};
+  feature._rcState = state;
+  writes.length = 0;
+  const track = stream.getVideoTracks()[0];
+  for (const width of [900, 1200, 1470, 1600]) {
+    Object.assign(track.settings, {width, height: 1720, frameRate: 15});
+    track.dispatchEvent(new Event('configurationchange'));
+    assert.equal(feature._rcState, state);
+    assert.equal(feature._isSharing, true);
+  }
+  assert.equal(writes.length, 0);
+});
+
+test('configuration changes without browser source identifiers preserve confirmation', async () => {
+  const {feature, stream, writes} = setup();
+  const track = stream.getVideoTracks()[0];
+  delete track.settings.deviceId;
+  await feature.shareScreen();
+  const state = {enabled: true};
+  feature._rcState = state;
+  writes.length = 0;
+  Object.assign(track.settings, {width: 1470, height: 1720});
+  track.dispatchEvent(new Event('configurationchange'));
+  assert.equal(feature._rcState, state);
+  assert.equal(writes.length, 0);
+});
+
+test('a changed capture surface type revokes the previous control authorization', async () => {
+  const {feature, stream, writes} = setup();
+  await feature.shareScreen();
+  feature._rcState = {enabled: true};
+  writes.length = 0;
+  stream.getVideoTracks()[0].settings.displaySurface = 'monitor';
+  stream.getVideoTracks()[0].dispatchEvent(new Event('configurationchange'));
+  assert.equal(feature._rcState, null);
+  assert.equal(writes[0][0], 'remote-control');
+  assert.equal(feature._displaySurface, 'monitor');
 });

@@ -53,7 +53,10 @@ export class RemoteAgentClient {
     this._open();
   }
 
-  disconnect() {
+  disconnect(reason = "remote_control_disabled") {
+    if (this._ws) {
+      console.log("remote-agent disconnect requested", {reason, code: 1000});
+    }
     this._wanted = false;
     this._clearReconnect();
     this._clearMatchTimer();
@@ -77,7 +80,7 @@ export class RemoteAgentClient {
       ws.onerror = null;
       ws.onmessage = null;
       try {
-        ws.close();
+        ws.close(1000, reason);
       } catch {
         /* ignore */
       }
@@ -242,6 +245,12 @@ export class RemoteAgentClient {
       /* onclose handles retry */
     };
     ws.onclose = (event) => {
+      console.warn("remote-agent connection closed", {
+        code: event?.code ?? null,
+        reason: event?.reason || "",
+        wasClean: event?.wasClean ?? null,
+        reconnectWanted: this._wanted && event?.code !== 4000,
+      });
       if (event?.code === 4000) this._wanted = false;
       const wasOurs = this._ws === ws;
       this._connecting = false;

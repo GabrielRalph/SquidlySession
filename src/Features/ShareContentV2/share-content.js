@@ -155,7 +155,8 @@ export default class ShareContent extends Features {
                 displaySurface: "window",
             },
             audio: true,
-            surfaceSwitching: "include",
+            // Source changes go through our picker so control is re-confirmed.
+            surfaceSwitching: "exclude",
             selfBrowserSurface: "exclude",
             systemAudio: "include",
         }
@@ -186,12 +187,12 @@ export default class ShareContent extends Features {
         // when the user stops sharing from the browser UI (the video track
         // ends, the stream stays active while the silent audio track runs)
         stream.getVideoTracks()[0].onended = () => {
-            this.endScreenShare();
+            this.endScreenShare("capture_track_ended");
             this.session.openWindow("default");
         }
 
         // Revoke the previous control session before replacing its capture.
-        this.clearRemoteControl();
+        this.clearRemoteControl("capture_replaced");
 
         // clear old stream events
         clearEndedEvents(oldStream);
@@ -201,12 +202,29 @@ export default class ShareContent extends Features {
         this.contentView.setStream(stream, this.sdata.me);
         this._isSharing = true;
         const track = stream.getVideoTracks()[0];
-        this._displaySurface = track.getSettings?.().displaySurface || null;
+        let captureSettings = track.getSettings?.() || {};
+        this._displaySurface = captureSettings.displaySurface || null;
         track.addEventListener("configurationchange", () => {
             if (this._shareScreen.stream !== stream) return;
-            // A browser picker can switch sources without a portable window ID.
-            this.clearRemoteControl();
-            this._displaySurface = track.getSettings?.().displaySurface || null;
+            const next = track.getSettings?.() || {};
+            const surfaceChanged = !!(captureSettings.displaySurface && next.displaySurface &&
+                captureSettings.displaySurface !== next.displaySurface);
+            const sourceChanged = !!(captureSettings.deviceId && next.deviceId &&
+                captureSettings.deviceId !== next.deviceId);
+            console.log("remote-control capture configuration changed", {
+                width: next.width ?? null,
+                height: next.height ?? null,
+                displaySurface: next.displaySurface || null,
+                surfaceChanged,
+                sourceChanged,
+            });
+            captureSettings = next;
+            if (surfaceChanged || sourceChanged) {
+                this.clearRemoteControl("capture_source_changed");
+            }
+            // Native bounds refresh by the confirmed window ID. Video-size,
+            // frame-rate and scaling updates do not revoke that confirmation.
+            this._displaySurface = next.displaySurface || this._displaySurface;
         });
 
         this.sdata.set("content-transform", null);
@@ -296,7 +314,7 @@ export default class ShareContent extends Features {
         });
     }
 
-    _applyRemoteControlState(state) {
+    _applyRemoteControlState(state, reason = "remote_control_state_changed") {
         if (state?.sharer !== this.contentView.display.streamUser ||
             this.contentView.contentType !== "stream") state = null;
         this._rcState = state;
@@ -321,7 +339,7 @@ export default class ShareContent extends Features {
         }
 
         if (isReceiver) this._connectAgent();
-        else this._disconnectAgent();
+        else this._disconnectAgent(reason);
         if (!enabled) this._rcPublishedStatus = null;
         this._renderRemoteControlState();
     }
@@ -404,10 +422,10 @@ export default class ShareContent extends Features {
         this._rcAgent.matchSurface(info);
     }
 
-    _disconnectAgent() {
+    _disconnectAgent(reason = "remote_control_disabled") {
         if (!this._rcAgent) return;
         this._rcAgent.send({ type: "key.releaseAll" });
-        this._rcAgent.disconnect();
+        this._rcAgent.disconnect(reason);
     }
 
     _onRemoteInput(detail) {
@@ -538,17 +556,18 @@ export default class ShareContent extends Features {
         }
     }
 
-    clearRemoteControl() {
+    clearRemoteControl(reason = "control_cleared") {
+        console.log("remote-control cleared", {reason, wasEnabled: !!this._rcState?.enabled});
         this._displaySurface = null;
         this._rcStatus = null;
-        this._applyRemoteControlState(null);
+        this._applyRemoteControlState(null, reason);
         this.sdata.set("remote-control", null);
     }
 
     /**
      * Stops sharing the current screen
      */
-    stopSharing(){
+    stopSharing(reason = "screen_share_stopped"){
         if (this._isSharing) {
             let stream = this._shareScreen.stream;
             if (stream instanceof MediaStream) {
@@ -556,7 +575,7 @@ export default class ShareContent extends Features {
                 stream.getTracks().forEach((track) => track.stop());
             }
             this._isSharing = false;
-            this.clearRemoteControl();
+            this.clearRemoteControl(reason);
             // the PiP window was opened for the screen share
             this.session.videoCall?.closePictureInPicture();
         }
@@ -577,8 +596,8 @@ export default class ShareContent extends Features {
      * stopped (the screen button would then show "stop" with nothing shared).
      * @return {Promise<void>}
      */
-    async endScreenShare() {
-        this.stopSharing();
+    async endScreenShare(reason = "screen_share_ended") {
+        this.stopSharing(reason);
         const info = this._contentInfo;
         if (info?.type === "stream" && info.page === this.sdata.me) {
             this.contentView.setStream(null, this.sdata.me);
@@ -595,8 +614,8 @@ export default class ShareContent extends Features {
      * @return {Promise<void>}
      */
     async clearContent() {
-        this.stopSharing();
-        this.clearRemoteControl();
+        this.stopSharing("shared_content_cleared");
+        this.clearRemoteControl("shared_content_cleared");
         this.contentView.setStream(null, this.sdata.me);
         await Promise.all([
             this.sdata.set("content-transform", null),
@@ -605,7 +624,7 @@ export default class ShareContent extends Features {
     }
 
     async close(){
-        this.endScreenShare();
+        this.endScreenShare("share_window_closed");
         await this.session.openWindow("default");
     }
 
@@ -731,7 +750,7 @@ export default class ShareContent extends Features {
                 this.stopSharing();
             }
             this.contentView.updateContentInfo(contentInfo);
-            this._applyRemoteControlState(this._rcState);
+            this._applyRemoteControlState(this._rcState, "shared_content_changed");
         })
 
         this.sdata.onValue(`remote-control/${RC_STATE_KEY}`, (state) => {
