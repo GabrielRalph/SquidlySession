@@ -7,12 +7,43 @@ import { AccessTextarea } from "../../Utilities/Textarea/textarea.js";
 import { Debugger, delay, relURL } from "../../Utilities/usefull-funcs.js";
 import { AccessEvent } from "../../Utilities/Buttons/access-buttons.js";
 import { loadUtterances, speak } from "../../Utilities/text2speach-proxy.js";
+import { AACYouTubePlayer } from "../../Utilities/YoutubePlayer/aac-player.js";
 
 
 const debug = new Debugger(
     "AACBoard",
     "background: #b43113; color: white; padding: 5px; border-radius: 5px;"
 );
+
+/** @type {Set<HTMLAudioElement>} */
+const SOUNDS_PLAYING = new Set()
+
+/** @type {Object<string, HTMLAudioElement>} */
+const SOUND_CACHE = { }
+function loadSound(url) {
+    const audio =  new Audio(url);
+    audio.loop = false;
+    audio.load();
+    SOUND_CACHE[url] = audio;
+}
+async function playSound(url) {
+    if (!(url in SOUND_CACHE)) loadSound(url);
+    const audio = SOUND_CACHE[url];
+    SOUNDS_PLAYING.add(audio);
+
+    audio.currentTime = 0;
+    await new Promise(r => {
+        audio.addEventListener("ended", r, {once: true})
+        audio.play()
+    })
+
+    SOUNDS_PLAYING.delete(audio);
+}
+function stopPlayingSounds() {
+    for (let audio of SOUNDS_PLAYING) {
+        audio.currentTime = audio.duration;
+    }
+}
 
 
 class AACClick extends AccessEvent {
@@ -76,16 +107,22 @@ class AACButton extends GridIcon {
         const button = board.getButtonByID(button_id);
         const image = board.getImageByID(button.image_id);
         const symbol = image ? image.resolvedURL : null;
+
+        const cardType = button.card_type || (button.load_board ? "folder" : "plain")
         super({
             displayValue: button.label,
-            symbol: symbol,
-            type: button.load_board ? "folder" : "plain",
+            symbol,
+            type: cardType,
             colorTheme: "white",
             events: {
                 "access-click": (e) => this.dispatchEvent(new AACClick(e, button, this))
             },
         }, group);
 
+        if (image) {
+            let aspectRatio = (image.width || 1) / (image.height || 1);
+            this.styles = {"--symbol-aspect-ratio": aspectRatio};
+        }
 
         let fontSize = button.font_size || "medium";
         if (fontSize !== "medium") {
@@ -94,7 +131,17 @@ class AACButton extends GridIcon {
 
         this.toggleAttribute("bold", button.bold);
         this.toggleAttribute("italic", button.italic);
-        this.toggleAttribute("label-at-bottom", button.label_at_bottom)
+
+        if (button.label_at_bottom) {
+            this.setAttribute("label-at-bottom", button.label_at_bottom)
+        }
+
+        // Load custom sounds if any
+        for (let action of button.allActions) {
+            if (action.mode === "custom_audio" && action.value) {
+                loadSound(action.value[0])
+            }
+        }
 
         this.styles = Object.fromEntries(
             Object.entries(button.colorTheme)
@@ -187,6 +234,8 @@ class AACBoardSetViewer extends GridLayout {
     #renderedBoardID = null;
     #boardCache = {};
 
+    #openYouTubeLink = null;
+
 
     /** @type {GridLayout} */
     #rootGrid = null;
@@ -250,6 +299,35 @@ class AACBoardSetViewer extends GridLayout {
             events: {"access-click": (e) => this.#ACTION_SET.speak.call(this, e)}
         }, "access-button", "plain", "textarea");
         this.#textArea = this.#textAreaCard.content.createChild(AccessTextarea, {});
+
+        this.youtubePlayer = this.createChild(AACYouTubePlayer, {
+            events: {
+                "close": (e) => {
+                    e.waitFor(this.closeYouTube())
+                    this.#onStateChange(e, "videoPlayer")
+                }
+            }
+        });
+    }
+
+    async closeYouTube() {
+        if (this.#openYouTubeLink !== null) {
+            this.youtubePlayer.player.stopVideo();
+        }
+        this.#openYouTubeLink = null;
+        this.youtubePlayer.toggleAttribute("open", false)
+        await delay(500)
+    }
+
+    async openYouTube(id) {
+        // Avoid restarting the video when the same state is
+        // received again (e.g. echoed back from the session data)
+        if (this.#openYouTubeLink !== id) {
+            this.#openYouTubeLink = id;
+            this.youtubePlayer.loadVideo(id);
+        }
+        this.youtubePlayer.toggleAttribute("open", true)
+        await delay(500);
     }
 
     desiredRows = 2;
@@ -318,6 +396,7 @@ class AACBoardSetViewer extends GridLayout {
     async #onButtonClick(e) {
         const {element, button} = e;
         const {load_board, allActions} = button;
+        stopPlayingSounds();
         debug.logStart("button click", button.id, button)
         let gotoProm = null;
         if (load_board) {
@@ -398,8 +477,10 @@ class AACBoardSetViewer extends GridLayout {
 
             // Clear the root grid and set its size based 
             // on the computed rows and columns.
-            this.innerHTML = "";
-            this.appendChild(this.#loaderOverlay)
+            // (the YouTube player is kept mounted, re-attaching its iframe would reload it)
+            for (const child of [...this.children]) {
+                if (child !== this.#loaderOverlay && child !== this.youtubePlayer) child.remove();
+            }
             this.size = [rows, columns];
 
             // Determine if the search button and backspace 
@@ -481,7 +562,7 @@ class AACBoardSetViewer extends GridLayout {
 
         back(e) {
             debug.log("back", this.historyString);
-            return this.gotoBoard(this.#history[this.#history.length - 2], e);
+            return this.goBack(e);
         },
 
         /**  @this {AACBoard} */
@@ -566,6 +647,17 @@ class AACBoardSetViewer extends GridLayout {
             }
         },
 
+        open_youtube(e, value) {
+            if (value) {
+                e.waitFor(this.openYouTube(value[0]))
+                this.#onStateChange(e, "videoPlayer")
+            }
+        },
+
+        custom_audio(e, value) {
+            if (value) this.playSound(value[0])
+        },
+
         speak_last_word(e) {
             const {valueUpToCaret, valueAfterCaret} = this.#textArea;
             if (valueUpToCaret && valueUpToCaret.length > 0) {
@@ -587,6 +679,23 @@ class AACBoardSetViewer extends GridLayout {
         }
     }
 
+    /**
+     * Plays a sound, if broadcast is true the onPlaySound callback is
+     * called so the sound can be sent to the other user in the session.
+     * @param {string} url
+     * @param {boolean} [broadcast=true]
+     */
+    async playSound(url, broadcast = true) {
+        if (typeof url !== "string" || url.length == 0) return;
+        if (broadcast) this.onPlaySound?.(url);
+        await playSound(url);
+    }
+
+    /** Stops any sounds currently playing. */
+    stopPlayingSounds() {
+        stopPlayingSounds();
+    }
+
     get history() {
         return [...this.#history];
     }
@@ -600,7 +709,8 @@ class AACBoardSetViewer extends GridLayout {
             text: this.#textArea.value,
             history: [...this.#history],
             holdBoard: this.#holdBoard,
-            caretPosition: this.#textArea.caretPosition || 0
+            caretPosition: this.#textArea.caretPosition || 0,
+            videoPlayer: this.#openYouTubeLink
         }
     }
     set state(state) {
@@ -620,6 +730,11 @@ class AACBoardSetViewer extends GridLayout {
         if (state.caretPosition !== undefined) {
             this.#textArea.caretPosition = state.caretPosition;
         }
+        if (state.videoPlayer) {
+            this.openYouTube(state.videoPlayer);
+        } else {
+            this.closeYouTube();
+        }
     }
 
     set manager(manager) {
@@ -628,6 +743,7 @@ class AACBoardSetViewer extends GridLayout {
         this.#holdBoard = null;
         this.#textArea.value = "";
         this.#boardCache = {};
+        this.closeYouTube();
         this.#setBoard(manager.rootBoardID);
     }
     get manager() {
@@ -671,6 +787,19 @@ class AACBoardSetViewer extends GridLayout {
         }
 
         return transistionPromise;
+    }
+
+    /**
+     * Go back to the last board, clears hold page if the current board is held.
+     * @param {Event} e 
+     */
+    goBack(e) {
+        const currentBoard = this.#history[this.#history.length - 1];
+        const lastBoard = this.#history[this.#history.length - 2];
+        if (currentBoard == this.#holdBoard) {
+            this.#holdBoard = null;
+        }
+        return this.gotoBoard(lastBoard, e);
     }
     
     static get usedStyleSheets() {

@@ -168,8 +168,8 @@ access-textarea textarea {
 }
 
 
-.grid-icon[label-at-bottom] .content,
-.grid-icon[card="folder"][label-at-bottom] .content {
+.grid-icon[label-at-bottom="true"] .content,
+.grid-icon[card="folder"][label-at-bottom="true"] .content {
     padding-bottom: calc( 2 * var(--_cpad-top));
 }
 
@@ -188,3 +188,24 @@ access-textarea textarea {
 .grid-icon[font-size="large"] .content .display-value{ font-size: 1.8em; }
 .grid-icon[font-size="small"] .content .display-value{ font-size: 1.02em; }
 .grid-icon[font-size="tiny"] .content .display-value{ font-size: 0.84em; }
+
+
+
+/* YouTube player overlay (open_youtube action) */
+aac-youtube-player {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    padding: 5vh 5vw;
+    display: flex;
+    backdrop-filter: blur(5px);
+
+    opacity: 0;
+    pointer-events: none;
+    transition: 0.3s ease-in-out opacity;
+}
+
+aac-youtube-player[open] {
+    opacity: 1;
+    pointer-events: all;
+}
