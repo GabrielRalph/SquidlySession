@@ -90,7 +90,7 @@ grid-layout[scale-font] {
     width: 100%;
     height: 100%;
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     justify-content: center;
     align-items: center;
     box-sizing: border-box;
@@ -104,8 +104,24 @@ grid-layout[scale-font] {
     padding-top: calc(var(--_cpad-top) + var(--top-padding, 0));
 }
 
-.grid-icon:not([label-at-bottom]) .content {
-    flex-direction: column-reverse !important;
+.grid-icon[label-at-bottom = "true"] .content {
+    flex-direction: column !important;
+}
+.grid-icon[label-at-bottom = "left"] .content {
+    flex-direction: row-reverse !important;
+}
+.grid-icon[label-at-bottom = "right"] .content {
+    flex-direction: row !important;
+}
+
+.grid-icon[label-at-bottom = "left"] .symbol,
+.grid-icon[label-at-bottom = "right"] .symbol {
+    --content-height: calc(var(--height) - 2 * var(--_cpad-top));
+    width: min(50%, calc(var(--content-height) * var(--symbol-aspect-ratio, 1)))
+}
+.grid-icon[label-at-bottom = "left"] .display-value,
+.grid-icon[label-at-bottom = "right"] .display-value {
+    width: unset;
 }
 
 /* Grid icon images and symbols */

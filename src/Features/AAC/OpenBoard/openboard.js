@@ -117,61 +117,70 @@ class OBImage extends OpenBoardObject {
  * This class represents an action associated with a button.
  */
 class OBAction {
+    
+
     constructor(value) {
+        const parsers = OBAction.MODE_PARSERS;
         if (typeof value === "string") {
-            let mode = value[0];
-            if (mode in OBAction.MODES) {
-                this.mode = OBAction.MODES[mode];
-                if (this.mode === "action") {
-                    this.mode = value.slice(1);
-                    this.value = null;
-                } else if (value.length > 1) {
-                        this.value = value.slice(1);
-                } else {
-                    this.value = null;
-                }
-            } else {
-                this.mode = "unknown";
-                this.value = value;
-            }
+            let type = value[0];
+            if (!(type in parsers)) type = "unknown";
+            this.type = type;
+            parsers[type](this, value);
         } else if (value instanceof OBAction) {
+            this.type = value.type;
             this.mode = value.mode;
             this.value = value.value ?? null;
         } else if (typeof value === "object" && value !== null) {
-            this.mode = value.mode;
+            let type = value.type || ":";
+            if (!(type in parsers)) type = "unknown";
+            this.type = type;
+            this.mode = value.mode ?? null;
             this.value = value.value ?? null;
-        } 
+        } else {
+            throw new Error("Invalid OBAction value, must be a string or an object")
+        }
     }
 
     toString() {
-        let prefix = "";
-        if (this.mode in OBAction.MODES_REVERSE) {
-            prefix = OBAction.MODES_REVERSE[this.mode];
-        }  else {
-            prefix = ":" + this.mode;
-        }
-        return prefix + (this.value ?? "");
+        return OBAction.MODE_SERIALISERS[this.type](this);
     }
 
     toJSON() {
         return this.toString();
     }
 
-    static get MODES() {
-        return {
-            ":": "action",
-            "+": "append_text",
-            "&": "insert_text"
+    
+
+    static get P_DELIMITER() {
+        return ":::"
+    }
+
+    static MODE_PARSERS = {
+        ":": (action, value) => {
+            const [mode, ...params] = value.slice(1).split(OBAction.P_DELIMITER);
+            action.mode = mode;
+            action.value = params.length > 0 ? params : null;
+        },
+        "+": (action, value) => {
+            action.mode = "append_text";
+            value = value.slice(1)
+            action.value = value.length > 0 ? value : null;
+        },
+        "&": (action, value) => {
+            OBAction.MODE_PARSERS["+"](action, value);
+            action.mode = "insert_text";
+        },
+        "unknown": (action, value) => {
+            action.mode = value;
+            action.value = null;
         }
     }
 
-    static get MODES_REVERSE() {
-        return {
-            "action": ":",
-            "append_text": "+",
-            "insert_text": "&",
-            "unknown": ""
-        }
+    static MODE_SERIALISERS = {
+        ":": (action) => `:${[action.mode, ...(action.value || [])].join(OBAction.P_DELIMITER)}`,
+        "+": (action) => `+${action.value || ""}`,
+        "&": (action) => `&${action.value || ""}`,
+        "unknown": (action) => `${action.mode}`
     }
 }
 
@@ -234,7 +243,7 @@ class OBButton extends OpenBoardObject {
     /**
      * A boolean indicating whether the label should 
      * be displayed at the bottom of the image.
-     * @type {boolean}
+     * @type {boolean | "left" | "right"}
      */
     label_at_bottom = false;
 
@@ -301,6 +310,13 @@ class OBButton extends OpenBoardObject {
      * (0 to 1, where 1 is the full height of the board).
      *  @type {?number} */
     height = null;
+
+
+    /**
+     * The type of card background
+     * @type {?("plain" | "folder")}
+     */
+    card_type = null
 
 
     /**

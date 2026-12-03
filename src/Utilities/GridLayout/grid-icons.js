@@ -552,7 +552,12 @@ class GridIcon extends GridCard {
         this.disabled = item.disabled || false;
         this.displayOnly = item.displayOnly || false;
 
-        this.toggleAttribute("label-at-bottom", item.labelOnBottom ?? false);
+        // label-at-bottom is a valued attribute ("true" | "left" | "right"), see grid-icons.css
+        if (item.labelOnBottom) {
+            this.setAttribute("label-at-bottom", item.labelOnBottom === true ? "true" : item.labelOnBottom);
+        } else {
+            this.removeAttribute("label-at-bottom");
+        }
 
         if ("events" in item) {
             this.events = item.events;

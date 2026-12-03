@@ -89,6 +89,11 @@ export default class AACFeature extends Features {
         }
 
         root.addEventListener("change", () => this.#pushState());
+
+        // Broadcast custom sounds to the other user through webrtc
+        root.onPlaySound = (url) => {
+            this.session.videoCall?.sendData("aac-sound", url);
+        }
         root.onClose = (e) => {
             e.waitFor(this.#hasTextRequest ? this.#sendText(this.board.text) : this.session.openWindow("default"));
         }
@@ -331,6 +336,17 @@ export default class AACFeature extends Features {
         });
         
         this.sdata.onValue("text-request", (value) => this.#onTextRequest(value));
+
+        // Listen for sound playing requests through webrtc
+        this.session.videoCall.addEventListener("aac-sound", (e) => {
+            const {data} = e;
+            if (typeof data === "string") {
+                // a button click stops any playing sounds before
+                // running its actions, so do the same here
+                main.stopPlayingSounds();
+                main.playSound(data, false);
+            }
+        });
 
         this.board.search.root.addEventListener("board-selection", (e) => {
             // console.log("Board selected:", e.boardID);
