@@ -713,7 +713,7 @@ class AACBoardSetViewer extends GridLayout {
             text: this.#textArea.value,
             history: [...this.#history],
             holdBoard: this.#holdBoard,
-            caretPosition: this.#textArea.caretPosition || 0,
+            caretPosition: this.#textArea.caret || 0,
             videoPlayer: this.#openYouTubeLink,
             videoState: this.youtubePlayer.state
         }
@@ -732,8 +732,10 @@ class AACBoardSetViewer extends GridLayout {
         if (state.holdBoard !== undefined) {
             this.#holdBoard = state.holdBoard;
         }
-        if (state.caretPosition !== undefined) {
-            this.#textArea.caretPosition = state.caretPosition;
+        // must be set after the text, as setting the text moves the caret to the end
+        if (typeof state.caretPosition === "number") {
+            const length = this.#textArea.value.length;
+            this.#textArea.caret = Math.max(0, Math.min(length, state.caretPosition));
         }
         if (state.videoPlayer) {
             // opens (and loads) the video first so the video state,
