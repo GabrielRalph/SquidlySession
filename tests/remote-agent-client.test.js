@@ -70,7 +70,7 @@ function withConfirmationClient(run) {
 test('window control waits for native confirmation and then refreshes by selected ID', () => {
   withConfirmationClient((client, [socket]) => {
     assert.equal(socket.sent.some(m => m.type === 'surface.match'), false);
-    socket.receive({type: 'screen.info', windowConfirmation: true});
+    socket.receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: true});
     assert.equal(socket.sent.at(-1).type, 'surface.select');
     assert.equal(client.bounds, null);
     client._sendMatch();
@@ -87,7 +87,7 @@ test('window control waits for native confirmation and then refreshes by selecte
 
 test('cancelling native selection never falls back to size matching or auto-reopens', () => {
   withConfirmationClient((client, [socket]) => {
-    socket.receive({type: 'screen.info', windowConfirmation: true});
+    socket.receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: true});
     socket.receive({type: 'surface.select', ok: false, pauseReason: 'window_selection_required'});
     client._sendMatch();
     assert.equal(client.bounds, null);
@@ -109,14 +109,14 @@ test('old agents are rejected for window control instead of guessing by dimensio
 test('a new connection requires new local confirmation', () => {
   withConfirmationClient((client, sockets) => {
     const socket = sockets[0];
-    socket.receive({type: 'screen.info', windowConfirmation: true});
+    socket.receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: true});
     socket.receive({type: 'surface.select', ok: true, id: 42, x: 10, y: 20,
       width: 735, height: 860, guardedInput: true, foregroundControl: true, controlAllowed: true});
     client.disconnect();
     client.connect();
     sockets[1].open();
     client.matchSurface({surface: 'window', width: 1470, height: 1720});
-    sockets[1].receive({type: 'screen.info', windowConfirmation: true});
+    sockets[1].receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: true});
     assert.equal(client.surfaceId, null);
     assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
   });
@@ -149,4 +149,12 @@ test('unexpected socket close logs its code and reconnect decision', () => {
   } finally {
     console.warn = original;
   }
+});
+
+test('window control requires an Agent with continuous target restoration', () => {
+  withConfirmationClient((client, [socket]) => {
+    socket.receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: false});
+    assert.equal(client.statusCode, 'agent_update_required');
+    assert.equal(socket.sent.some(m => m.type === 'surface.select' || m.type === 'surface.match'), false);
+  });
 });

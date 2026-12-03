@@ -280,7 +280,7 @@ export class RemoteAgentClient {
     }
     if (!data) return;
     if (data.type === "screen.info") {
-      this._windowConfirmation = data.windowConfirmation === true;
+      this._windowConfirmation = data.windowConfirmation === true && data.continuousWindowControl === true;
       if (this._matchReq) this._sendMatch();
       return;
     }

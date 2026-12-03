@@ -216,3 +216,13 @@ test('a changed capture surface type revokes the previous control authorization'
   assert.equal(writes[0][0], 'remote-control');
   assert.equal(feature._displaySurface, 'monitor');
 });
+
+test('automatic window restoration copy does not ask for repeated manual resume', async () => {
+  const {remoteControlStatusCopy} = await import('../src/Features/ShareContent/remote-control-status.js');
+  for (const code of ['preparing_window', 'window_obscured', 'window_not_frontmost']) {
+    const copy = remoteControlStatusCopy(code, true);
+    assert.equal(copy.title, 'Restoring shared window');
+    assert.equal(copy.detail.includes('Select Resume'), false);
+  }
+  assert.match(remoteControlStatusCopy('paused_by_sharer', true).detail, /Select Resume/);
+});

@@ -10,7 +10,7 @@ export function remoteControlStatusCopy(code, isSharer) {
       ? "Select Choose window to open RemoteAgent and confirm the shared window."
       : "Ask the sharer to confirm the shared window in RemoteAgent."],
     checking: ["Checking remote control", "Waiting for the shared window to be ready."],
-    preparing_window: ["Preparing remote control", "Bringing the shared window to the front…"],
+    preparing_window: ["Restoring shared window", "RemoteAgent is restoring the confirmed window. Control will resume automatically."],
     paused_by_sharer: ["Remote control paused", isSharer
       ? "Select Resume control when you are ready to continue."
       : "The sharer paused control. Waiting for them to resume."],
@@ -32,12 +32,8 @@ export function remoteControlStatusCopy(code, isSharer) {
     window_unavailable: ["Remote control paused", isSharer
       ? "Select Resume control to restore the shared window. If it was closed, share it again."
       : "Waiting for the sharer to restore the shared window."],
-    window_not_frontmost: ["Remote control paused", isSharer
-      ? "You switched away from the shared window. Select Resume control to bring it back."
-      : "The sharer switched windows. Waiting for them to resume control."],
-    window_obscured: ["Remote control paused", isSharer
-      ? "Select Resume control to bring the shared window to the front."
-      : "Waiting for the sharer to resume control of the shared window."],
+    window_not_frontmost: ["Restoring shared window", "RemoteAgent will bring the confirmed window to the front for the next click or key."],
+    window_obscured: ["Restoring shared window", "RemoteAgent will bring the confirmed window to the front for the next click or key."],
     window_focus_unavailable: ["Remote control paused", isSharer
       ? "Allow Accessibility access for RemoteAgent, then select Resume control."
       : "Waiting for the sharer to allow RemoteAgent Accessibility access."],
