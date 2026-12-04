@@ -33,14 +33,15 @@ function parsePathString(pathString) {
         return pathString.map(cmd => [...cmd]);
     }
 
+    // NOTE: don't parse with String.replace callbacks, terser (compress.unsafe)
+    // treats String.replace as pure and removes calls whose result is unused.
     let data = [];
-    String(pathString).replace(PATH_COMMAND, (_, cmd, values) => {
-        let params = [];
+    for (let [, cmd, values] of String(pathString).matchAll(PATH_COMMAND)) {
         let name = cmd.toLowerCase();
-
-        values.replace(PATH_VALUES, (_, value) => {
+        let params = [];
+        for (let [, value] of values.matchAll(PATH_VALUES)) {
             value && params.push(+value);
-        });
+        }
 
         // extra pairs after a move are implicit line commands
         if (name == 'm' && params.length > 2) {
@@ -53,7 +54,7 @@ function parsePathString(pathString) {
             data.push([cmd, ...params.splice(0, PARAM_COUNTS[name])]);
             if (!PARAM_COUNTS[name]) break;
         }
-    });
+    }
 
     return data;
 }
