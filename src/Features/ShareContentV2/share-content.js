@@ -187,6 +187,13 @@ export default class ShareContent extends Features {
         // when the user stops sharing from the browser UI (the video track
         // ends, the stream stays active while the silent audio track runs)
         stream.getVideoTracks()[0].onended = () => {
+            const endedTrack = stream.getVideoTracks()[0];
+            const settings = endedTrack.getSettings?.() || {};
+            console.warn("remote-control capture track ended", {
+                readyState: endedTrack.readyState, muted: endedTrack.muted,
+                width: settings.width, height: settings.height,
+                displaySurface: settings.displaySurface || null,
+            });
             this.endScreenShare("capture_track_ended");
             this.session.openWindow("default");
         }
@@ -392,7 +399,9 @@ export default class ShareContent extends Features {
                     const ua = navigator.userAgent;
                     const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox"
                         : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-                    return { meeting: this.sdata.sid || "", browser, tab: document.title };
+                    return { meeting: this.sdata.sid || "", browser, tab: document.title,
+                        controlId: this._rcState?.controlId || "",
+                        captureId: String(this._contentInfo?.url ?? "") };
                 },
             });
         }

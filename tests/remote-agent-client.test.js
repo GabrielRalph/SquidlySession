@@ -40,7 +40,7 @@ test('identifies each connection, updates changed metadata, and honors menu disc
   }
 });
 
-function withConfirmationClient(run) {
+function withConfirmationClient(run, opts = {}) {
   const original = globalThis.WebSocket;
   const sockets = [];
   class Socket {
@@ -55,7 +55,7 @@ function withConfirmationClient(run) {
     receive(data) { this.onmessage({data: JSON.stringify(data)}); }
   }
   globalThis.WebSocket = Socket;
-  const client = new RemoteAgentClient();
+  const client = new RemoteAgentClient(opts);
   try {
     client.connect();
     sockets[0].open();
@@ -156,5 +156,78 @@ test('window control requires an Agent with continuous target restoration', () =
     socket.receive({type: 'screen.info', windowConfirmation: true, continuousWindowControl: false});
     assert.equal(client.statusCode, 'agent_update_required');
     assert.equal(socket.sent.some(m => m.type === 'surface.select' || m.type === 'surface.match'), false);
+  });
+});
+
+const resumeInfo = {type: 'screen.info', windowConfirmation: true,
+  continuousWindowControl: true, windowResume: true};
+const selectedWindow = {ok: true, id: 42, x: 10, y: 20, width: 735, height: 860,
+  guardedInput: true, foregroundControl: true, controlAllowed: true, resumeToken: 'test-credential'};
+
+function reconnect(client, sockets) {
+  const old = sockets.at(-1);
+  old.readyState = 3;
+  old.onclose({code: 1006, wasClean: false});
+  client._clearReconnect();
+  client.connect();
+  const next = sockets.at(-1);
+  next.open();
+  next.receive(resumeInfo);
+  return next;
+}
+
+test('abnormal reconnect restores the confirmed target without replaying input', () => {
+  withConfirmationClient((client, sockets) => {
+    sockets[0].receive(resumeInfo);
+    sockets[0].receive({type: 'surface.select', ...selectedWindow});
+    sockets[0].readyState = 3;
+    assert.equal(client.send({type: 'mouse.click', x: 1, y: 2}), false);
+    const next = reconnect(client, sockets);
+    assert.equal(next.sent.at(-1).type, 'surface.resume');
+    assert.equal(next.sent.some(m => m.type === 'surface.select'), false);
+    next.receive({type: 'surface.resume', ...selectedWindow});
+    assert.equal(client.surfaceId, 42);
+    assert.equal(client.statusCode, 'ready');
+    assert.equal(next.sent.some(m => m.type === 'mouse.click'), false);
+  });
+});
+
+test('expired resume falls back to one local confirmation', () => {
+  withConfirmationClient((client, sockets) => {
+    sockets[0].receive(resumeInfo);
+    sockets[0].receive({type: 'surface.select', ...selectedWindow});
+    const next = reconnect(client, sockets);
+    next.receive({type: 'surface.resume', ok: false});
+    client._sendMatch();
+    assert.equal(next.sent.filter(m => m.type === 'surface.select').length, 1);
+    assert.equal(client.bounds, null);
+  });
+});
+
+test('changed capture or control session cannot resume the previous grant', () => {
+  for (const field of ['captureId', 'controlId']) {
+    let info = {meeting: 'meeting', captureId: 'capture', controlId: 'control'};
+    withConfirmationClient((client, sockets) => {
+      sockets[0].receive(resumeInfo);
+      sockets[0].receive({type: 'surface.select', ...selectedWindow});
+      info = {...info, [field]: 'replacement'};
+      const next = reconnect(client, sockets);
+      assert.equal(next.sent.some(m => m.type === 'surface.resume'), false);
+      assert.equal(next.sent.at(-1).type, 'surface.select');
+    }, {getSessionInfo: () => info});
+  }
+});
+
+test('explicit disconnect discards a valid resume credential', () => {
+  withConfirmationClient((client, sockets) => {
+    sockets[0].receive(resumeInfo);
+    sockets[0].receive({type: 'surface.select', ...selectedWindow});
+    client.disconnect('capture_track_ended');
+    client.connect();
+    sockets[1].open();
+    client.matchSurface({surface: 'window', width: 1470, height: 1720});
+    sockets[1].receive(resumeInfo);
+    assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
+    assert.equal(sockets[1].sent.some(m => m.type === 'surface.resume'), false);
   });
 });

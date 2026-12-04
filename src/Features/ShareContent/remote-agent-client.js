@@ -26,6 +26,9 @@ export class RemoteAgentClient {
     this.statusCode = "checking";
     this._matchReq = null;
     this._surfaceId = null;
+    this._resumeToken = null;
+    this._resumeContext = null;
+    this._windowResume = false;
     this._windowConfirmation = null;
     this._selectionRequested = false;
     this._selectionAttempted = false;
@@ -66,6 +69,9 @@ export class RemoteAgentClient {
     this.statusCode = "checking";
     this._matchReq = null;
     this._surfaceId = null;
+    this._resumeToken = null;
+    this._resumeContext = null;
+    this._windowResume = false;
     this._windowConfirmation = null;
     this._selectionRequested = false;
     this._selectionAttempted = false;
@@ -120,7 +126,7 @@ export class RemoteAgentClient {
   send(command) {
     if (!command) return false;
     if (!this.connected) {
-      if (this._wanted) this._queue(command);
+      // Never replay stale clicks or key presses after a transport outage.
       return false;
     }
     try {
@@ -133,6 +139,13 @@ export class RemoteAgentClient {
 
   _identifySession() {
     const info = { type: "session.identify", ...this.getSessionInfo() };
+    const context = JSON.stringify([info.meeting || "", info.controlId || "", info.captureId || ""]);
+    if (this._resumeContext !== null && this._resumeContext !== context) {
+      this._resumeToken = null;
+      this._surfaceId = null;
+      this._selectionAttempted = false;
+    }
+    this._resumeContext = context;
     const key = JSON.stringify(info);
     if (key !== this._sessionInfoSent && this.send(info)) this._sessionInfoSent = key;
   }
@@ -142,7 +155,15 @@ export class RemoteAgentClient {
     const req = this._matchReq;
     if (!req || this._selectionRequested) return;
     if (req.surface === "window" && this._surfaceId == null) {
-      if (!this._selectionAttempted) this.selectWindow();
+      if (!this._selectionAttempted) {
+        if (this._resumeToken && this._windowResume) {
+          this._selectionRequested = true;
+          this._selectionAttempted = true;
+          this.statusCode = "reconnecting_window";
+          this._emitStatus();
+          this.send({type: "surface.resume", resumeToken: this._resumeToken});
+        } else this.selectWindow();
+      }
       return;
     }
     this.send({
@@ -165,6 +186,7 @@ export class RemoteAgentClient {
       }
       return false;
     }
+    this._resumeToken = null;
     this._selectionRequested = true;
     this._selectionAttempted = true;
     this._surfaceId = null;
@@ -253,12 +275,16 @@ export class RemoteAgentClient {
       });
       if (event?.code === 4000) this._wanted = false;
       const wasOurs = this._ws === ws;
+      if (!wasOurs) return;
+      if ([1000, 1001, 4000].includes(event?.code)) this._resumeToken = null;
+      this._pending = [];
       this._connecting = false;
       if (wasOurs) this._ws = null;
       this.bounds = null;
       this.statusCode = "agent_offline";
       this._surfaceId = null;
       this._windowConfirmation = null;
+      this._windowResume = false;
       this._selectionRequested = false;
       this._selectionAttempted = false;
       this._presentationAction = null;
@@ -280,9 +306,22 @@ export class RemoteAgentClient {
     }
     if (!data) return;
     if (data.type === "screen.info") {
+      this._windowResume = data.windowResume === true;
       this._windowConfirmation = data.windowConfirmation === true && data.continuousWindowControl === true;
       if (this._matchReq) this._sendMatch();
       return;
+    }
+    if (data.type === "surface.resume") {
+      this._selectionRequested = false;
+      if (!data.ok) {
+        this._resumeToken = null;
+        this._selectionAttempted = false;
+        this.selectWindow();
+        return;
+      }
+    }
+    if ((data.type === "surface.select" || data.type === "surface.resume") && data.ok) {
+      this._resumeToken = typeof data.resumeToken === "string" ? data.resumeToken : null;
     }
     if (data.type === "surface.select") {
       if (data.pauseReason === "window_selection_pending") {
@@ -292,7 +331,7 @@ export class RemoteAgentClient {
       }
       this._selectionRequested = false;
     }
-    const surfaceReply = ["surface.match", "surface.activate", "surface.pause", "surface.select"].includes(data.type);
+    const surfaceReply = ["surface.match", "surface.activate", "surface.pause", "surface.select", "surface.resume"].includes(data.type);
     if (surfaceReply && this._presentationAction && data.type !== this._presentationAction) return;
     if (data.type === this._presentationAction) this._presentationAction = null;
     if (!surfaceReply) {
