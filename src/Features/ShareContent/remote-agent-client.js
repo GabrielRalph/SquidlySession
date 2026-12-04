@@ -41,6 +41,7 @@ export class RemoteAgentClient {
     this._pending = [];
     this._presentationAction = null;
     this._resumeRequired = false;
+    this._manualPause = false;
     this._operation = null;
     this._operationTimer = 0;
   }
@@ -80,6 +81,7 @@ export class RemoteAgentClient {
     this._selectionAttempted = false;
     this._presentationAction = null;
     this._resumeRequired = false;
+    this._manualPause = false;
     const ws = this._ws;
     this._ws = null;
     this._connecting = false;
@@ -202,6 +204,7 @@ export class RemoteAgentClient {
   }
 
   resumeControl() {
+    this._manualPause = false;
     if (!this.connected || ["operation_timeout", "agent_update_required"].includes(this.statusCode)) {
       if (this.connected) this._resetTransport("agent_update_retry");
       this.connect();
@@ -219,7 +222,15 @@ export class RemoteAgentClient {
   }
 
   pauseControl() {
-    return this._presentationCommand("surface.pause", "paused_by_sharer");
+    this._manualPause = true;
+    const sent = this._presentationCommand("surface.pause", "paused_by_sharer");
+    if (!sent) {
+      this.bounds = null;
+      this.statusCode = "paused_by_sharer";
+      this._resumeRequired = true;
+      this._emitStatus();
+    }
+    return sent;
   }
 
   _presentationCommand(type, code) {
@@ -440,9 +451,11 @@ export class RemoteAgentClient {
       return;
     }
     if (Number.isInteger(data.id) && data.id > 0) this._surfaceId = data.id;
-    this.statusCode = data.controlAllowed ? "ready" : data.pauseReason || "surface_unmatched";
-    this._resumeRequired = !data.controlAllowed;
-    this.bounds = data.controlAllowed ? bounds : null;
+    const allowed = data.controlAllowed && !this._manualPause;
+    this.statusCode = this._manualPause ? "paused_by_sharer"
+      : allowed ? "ready" : data.pauseReason || "surface_unmatched";
+    this._resumeRequired = !allowed;
+    this.bounds = allowed ? bounds : null;
     const label = [data.kind, data.owner, data.name].filter(Boolean).join(" ");
     console.log(
       "%cremote-agent",

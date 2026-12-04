@@ -333,3 +333,22 @@ test('explicit retry during restoration cancels the old transport instead of wai
     assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
   });
 });
+
+
+test('a background ready reply cannot clear a deliberate pause', () => {
+  withConfirmationClient((client, [socket]) => {
+    socket.receive(resumeInfo);
+    socket.receive({type: 'surface.select', ...selectedWindow});
+    client.pauseControl();
+    socket.receive({type: 'surface.pause', ...selectedWindow, controlAllowed: false,
+      pauseReason: 'paused_by_sharer'});
+    socket.receive({type: 'surface.match', ...selectedWindow});
+    assert.equal(client.statusCode, 'paused_by_sharer');
+    assert.equal(client.bounds, null);
+    assert.equal(client._resumeRequired, true);
+    client.resumeControl();
+    socket.receive({type: 'surface.activate', ...selectedWindow});
+    assert.equal(client.statusCode, 'ready');
+    assert.notEqual(client.bounds, null);
+  });
+});
