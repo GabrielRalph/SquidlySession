@@ -147,12 +147,6 @@ export default class ShareContent extends Features {
             return;
         }
 
-        // open the video call in picture in picture so the call stays visible
-        // while the user is on the shared tab / window. Do this straight away,
-        // requestWindow needs the user activation from the share click, which
-        // may have expired after the picker (it then fails quietly).
-        this.openPictureInPicture();
-
         // always send an audio track so the connection keeps an audio sender
         // (the user may not have ticked "share audio")
         if (stream.getAudioTracks().length === 0) {
@@ -223,8 +217,6 @@ export default class ShareContent extends Features {
                 stream.getTracks().forEach((track) => track.stop());
             }
             this._isSharing = false;
-            // the PiP window was opened for the screen share
-            this.session.videoCall?.closePictureInPicture();
         }
     }
 
@@ -272,29 +264,6 @@ export default class ShareContent extends Features {
     async close(){
         this.endScreenShare();
         await this.session.openWindow("default");
-    }
-
-    /**
-     * Opens the video call in a picture in picture window while sharing the
-     * screen. It is closed again when the screen share stops.
-     * @return {Promise<void>}
-     */
-    async openPictureInPicture() {
-        const videoCall = this.session.videoCall;
-        if (!videoCall || videoCall.pictureInPicture || this._openingPIP) return;
-        if (!("documentPictureInPicture" in window)) return;
-
-        this._openingPIP = true;
-        try {
-            await videoCall.createPictureInPicture();
-        } catch (err) {
-            // e.g. NotAllowedError when not triggered by a user gesture
-            console.warn(`picture in picture failed: ${err.name}: ${err.message}`);
-        }
-        this._openingPIP = false;
-
-        // the share stopped while the window was opening
-        if (!this._isSharing) videoCall.closePictureInPicture();
     }
 
     /**

@@ -143,6 +143,8 @@ export default class VideoCall extends Features {
 				await pipWidget.reloadStyles({window: pipWin});
 				
 				pipWin.addEventListener("pagehide", () => {
+					// already cleaned up by closePictureInPicture
+					if (this._pictureInPicture !== pipWin) return;
 					this._pictureInPicture = null;
 					this.WM.remove("pip")
 					console.log("Picture-in-picture closed");
@@ -165,6 +167,45 @@ export default class VideoCall extends Features {
 
 	get pictureInPicture() {
 		return !!this._pictureInPicture;
+	}
+
+	/**
+	 * Opens the video call in picture in picture when the user leaves the
+	 * session tab and closes it again when they return.
+	 *
+	 * requestWindow needs a user gesture, so it can't be opened from a
+	 * visibilitychange / blur listener. Instead the browser calls the media
+	 * session "enterpictureinpicture" handler itself when the tab is hidden
+	 * (automatic picture in picture for pages using the camera/microphone).
+	 */
+	_setupAutoPictureInPicture() {
+		if (!("documentPictureInPicture" in window) || !("mediaSession" in navigator)) return;
+
+		const closeOnReturn = () => {
+			if (document.visibilityState === "visible" && document.hasFocus()) 
+			this.closePictureInPicture();
+		};
+		try {
+			navigator.mediaSession.setActionHandler("enterpictureinpicture", async () => {
+				if (this._pictureInPicture || this._openingPIP) return;
+				this._openingPIP = true;
+				try {
+					await this.createPictureInPicture();
+				} catch (err) {
+					console.warn(`picture in picture failed: ${err.name}: ${err.message}`);
+				}
+				this._openingPIP = false;
+
+				// the user came back while the window was opening
+				closeOnReturn()
+			});
+		} catch (err) {
+			// the browser does not support automatic picture in picture
+			console.warn("automatic picture in picture is not supported");
+			return;
+		}
+		document.addEventListener("visibilitychange", closeOnReturn);
+		window.addEventListener("focus", closeOnReturn);
 	}
 
 
@@ -460,6 +501,9 @@ export default class VideoCall extends Features {
 			});
 
 			this.WM.setVisibility(this.sdata.me, true);
+
+			// show the call in picture in picture while the user is away from the tab
+			this._setupAutoPictureInPicture();
 		} else {
 			this.throwInitialisationError(
 				"Could not start webcam. Please check your camera permissions.",
