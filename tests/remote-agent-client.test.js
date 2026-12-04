@@ -231,3 +231,105 @@ test('explicit disconnect discards a valid resume credential', () => {
     assert.equal(sockets[1].sent.some(m => m.type === 'surface.resume'), false);
   });
 });
+
+
+test('binding failure chooses a new target instead of activating the failed ID', () => {
+  withConfirmationClient((client, [socket]) => {
+    socket.receive(resumeInfo);
+    socket.receive({type: 'surface.select', ...selectedWindow, controlAllowed: false,
+      pauseReason: 'window_binding_unavailable'});
+    assert.equal(client.surfaceId, 42);
+    client.resumeControl();
+    assert.equal(socket.sent.at(-1).type, 'surface.select');
+    assert.equal(client.surfaceId, null);
+    assert.equal(socket.sent.some(m => m.type === 'surface.activate'), false);
+  });
+});
+
+test('missing activation reply times out and retry uses a fresh confirmation', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  withConfirmationClient((client, sockets) => {
+    const socket = sockets[0];
+    socket.receive(resumeInfo);
+    socket.receive({type: 'surface.select', ...selectedWindow});
+    client.resumeControl();
+    const lateMessage = socket.onmessage;
+    assert.equal(socket.sent.filter(m => m.type === 'surface.activate').length, 1);
+    socket.receive({type: 'surface.match', ...selectedWindow});
+    assert.equal(client.statusCode, 'preparing_window');
+    t.mock.timers.tick(15001);
+    assert.equal(client.statusCode, 'operation_timeout');
+    assert.equal(client.bounds, null);
+    assert.equal(socket.closeInfo.reason, 'control_request_timeout');
+    assert.equal(socket.onmessage, null);
+    assert.equal(client._presentationAction, null);
+    assert.equal(client._wanted, false);
+    lateMessage({data: JSON.stringify({type: 'surface.activate', ...selectedWindow})});
+    assert.equal(client.statusCode, 'operation_timeout');
+    client.resumeControl();
+    sockets[1].open();
+    sockets[1].receive(resumeInfo);
+    assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
+    sockets[1].receive({type: 'surface.select', ...selectedWindow});
+    assert.equal(client.statusCode, 'ready');
+    assert.equal(sockets[1].sent.some(m => m.type.startsWith('mouse.')), false);
+  });
+});
+
+test('window confirmation has a bounded wait and does not automatically reopen', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  withConfirmationClient((client, sockets) => {
+    sockets[0].receive(resumeInfo);
+    sockets[0].receive({type: 'surface.select', ok: false, pauseReason: 'window_selection_pending'});
+    t.mock.timers.tick(129999);
+    assert.equal(client.statusCode, 'window_selection_pending');
+    t.mock.timers.tick(2);
+    assert.equal(client.statusCode, 'operation_timeout');
+    assert.equal(client._selectionRequested, false);
+    assert.equal(sockets.length, 1);
+  });
+});
+
+test('successful manual pause clears its deadline and stays paused', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  withConfirmationClient((client, [socket]) => {
+    socket.receive(resumeInfo);
+    socket.receive({type: 'surface.select', ...selectedWindow});
+    client.pauseControl();
+    socket.receive({type: 'surface.pause', ...selectedWindow, controlAllowed: false,
+      pauseReason: 'paused_by_sharer'});
+    t.mock.timers.tick(15001);
+    assert.equal(client.statusCode, 'paused_by_sharer');
+    assert.equal(client.bounds, null);
+    assert.equal(client._operationTimer, 0);
+    assert.equal(client._resumeRequired, true);
+  });
+});
+
+test('an open socket without Agent capabilities exits checking on timeout', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  withConfirmationClient((client, [socket]) => {
+    t.mock.timers.tick(15001);
+    assert.equal(client.statusCode, 'operation_timeout');
+    assert.equal(socket.onmessage, null);
+    assert.equal(client._matchTimer, 0);
+  });
+});
+
+
+test('explicit retry during restoration cancels the old transport instead of waiting', () => {
+  withConfirmationClient((client, sockets) => {
+    const socket = sockets[0];
+    socket.receive(resumeInfo);
+    socket.receive({type: 'surface.select', ...selectedWindow});
+    client.resumeControl();
+    assert.equal(client.statusCode, 'preparing_window');
+    client.resumeControl();
+    assert.equal(socket.closeInfo.reason, 'control_retry');
+    assert.equal(socket.onmessage, null);
+    assert.equal(sockets.length, 2);
+    sockets[1].open();
+    sockets[1].receive(resumeInfo);
+    assert.equal(sockets[1].sent.at(-1).type, 'surface.select');
+  });
+});

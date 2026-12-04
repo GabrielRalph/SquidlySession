@@ -41,6 +41,8 @@ export class RemoteAgentClient {
     this._pending = [];
     this._presentationAction = null;
     this._resumeRequired = false;
+    this._operation = null;
+    this._operationTimer = 0;
   }
 
   get connected() {
@@ -61,6 +63,7 @@ export class RemoteAgentClient {
       console.log("remote-agent disconnect requested", {reason, code: 1000});
     }
     this._wanted = false;
+    this._finishOperation();
     this._clearReconnect();
     this._clearMatchTimer();
     this._pending = [];
@@ -161,6 +164,7 @@ export class RemoteAgentClient {
           this._selectionAttempted = true;
           this.statusCode = "reconnecting_window";
           this._emitStatus();
+          this._beginOperation("surface.resume");
           this.send({type: "surface.resume", resumeToken: this._resumeToken});
         } else this.selectWindow();
       }
@@ -193,10 +197,23 @@ export class RemoteAgentClient {
     this.bounds = null;
     this.statusCode = "window_selection_pending";
     this._emitStatus();
+    this._beginOperation("surface.select", 130000);
     return this.send({type: "surface.select"});
   }
 
   resumeControl() {
+    if (!this.connected || ["operation_timeout", "agent_update_required"].includes(this.statusCode)) {
+      if (this.connected) this._resetTransport("agent_update_retry");
+      this.connect();
+      return true;
+    }
+    if (this._presentationAction) {
+      this._resetTransport("control_retry");
+      this.connect();
+      return true;
+    }
+    if (this._selectionRequested) return true;
+    if (["window_selection_required", "window_binding_unavailable", "surface_unmatched"].includes(this.statusCode)) return this.selectWindow();
     if (this._matchReq?.surface === "window" && this._surfaceId == null) return this.selectWindow();
     return this._presentationCommand("surface.activate", "preparing_window");
   }
@@ -207,12 +224,52 @@ export class RemoteAgentClient {
 
   _presentationCommand(type, code) {
     if (!this.connected || this._surfaceId == null || this._matchReq?.surface !== "window") return false;
+    if (this._presentationAction) return true;
     this._presentationAction = type;
+    this._beginOperation(type);
     if (type === "surface.pause") this._resumeRequired = true;
     this.bounds = null;
     this.statusCode = code;
     this._emitStatus();
     return this.send({ type, surfaceId: this._surfaceId });
+  }
+
+  _beginOperation(type, timeout = 15000) {
+    this._finishOperation();
+    this._operation = type;
+    this._operationTimer = setTimeout(() => this._resetTransport(), timeout);
+  }
+
+  _finishOperation(type = null) {
+    if (type && type !== this._operation) return;
+    if (this._operationTimer) clearTimeout(this._operationTimer);
+    this._operationTimer = 0;
+    this._operation = null;
+  }
+
+  _resetTransport(reason = "control_request_timeout") {
+    this._finishOperation();
+    this._clearMatchTimer();
+    this._clearReconnect();
+    const ws = this._ws;
+    this._ws = null;
+    this._wanted = false;
+    this._connecting = false;
+    this._selectionRequested = false;
+    this._selectionAttempted = false;
+    this._presentationAction = null;
+    this._surfaceId = null;
+    this._resumeToken = null;
+    this._windowConfirmation = null;
+    this._windowResume = false;
+    this._pending = [];
+    this.bounds = null;
+    this.statusCode = reason === "control_request_timeout" ? "operation_timeout" : "checking";
+    if (ws) {
+      ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
+      try { ws.close(1000, reason); } catch { /* transport already closed */ }
+    }
+    this._emitStatus();
   }
 
   _queue(command) {
@@ -250,23 +307,30 @@ export class RemoteAgentClient {
       return;
     }
     this._ws = ws;
+    this._beginOperation("socket.connect");
     ws.onopen = () => {
+      if (this._ws !== ws) return;
       this._connecting = false;
       this._loggedWaiting = false;
       this.bounds = null;
       this.statusCode = "checking";
       console.log("%cremote-agent", "color:#3d9a6a", "connected", this.url);
       this._sessionInfoSent = null;
+      this._beginOperation("screen.info");
       this._identifySession();
       this._emitStatus();
       if (this._matchReq) this._sendMatch();
       this._startMatchTimer();
     };
-    ws.onmessage = (ev) => this._onMessage(ev.data);
+    ws.onmessage = (ev) => {
+      if (this._ws === ws) this._onMessage(ev.data);
+    };
     ws.onerror = () => {
       /* onclose handles retry */
     };
     ws.onclose = (event) => {
+      const wasOurs = this._ws === ws;
+      if (!wasOurs) return;
       console.warn("remote-agent connection closed", {
         code: event?.code ?? null,
         reason: event?.reason || "",
@@ -274,8 +338,7 @@ export class RemoteAgentClient {
         reconnectWanted: this._wanted && event?.code !== 4000,
       });
       if (event?.code === 4000) this._wanted = false;
-      const wasOurs = this._ws === ws;
-      if (!wasOurs) return;
+      this._finishOperation();
       if ([1000, 1001, 4000].includes(event?.code)) this._resumeToken = null;
       this._pending = [];
       this._connecting = false;
@@ -306,12 +369,14 @@ export class RemoteAgentClient {
     }
     if (!data) return;
     if (data.type === "screen.info") {
+      this._finishOperation("screen.info");
       this._windowResume = data.windowResume === true;
       this._windowConfirmation = data.windowConfirmation === true && data.continuousWindowControl === true;
       if (this._matchReq) this._sendMatch();
       return;
     }
     if (data.type === "surface.resume") {
+      this._finishOperation("surface.resume");
       this._selectionRequested = false;
       if (!data.ok) {
         this._resumeToken = null;
@@ -329,11 +394,15 @@ export class RemoteAgentClient {
         this._emitStatus();
         return;
       }
+      this._finishOperation("surface.select");
       this._selectionRequested = false;
     }
     const surfaceReply = ["surface.match", "surface.activate", "surface.pause", "surface.select", "surface.resume"].includes(data.type);
     if (surfaceReply && this._presentationAction && data.type !== this._presentationAction) return;
-    if (data.type === this._presentationAction) this._presentationAction = null;
+    if (data.type === this._presentationAction) {
+      this._finishOperation(data.type);
+      this._presentationAction = null;
+    }
     if (!surfaceReply) {
       if (data.pauseReason) {
         this.bounds = null;
