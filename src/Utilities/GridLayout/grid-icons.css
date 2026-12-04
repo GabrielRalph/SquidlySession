@@ -37,7 +37,6 @@ grid-layout[scale-font] {
 }
 
 
-
 .grid-icon {
     --outline: var(--color-danger);
     --icon-color: rgb(245, 244, 244);
@@ -136,8 +135,6 @@ grid-layout[scale-font] {
     color: var(--icon-color);
 }
 
-
-
 .grid-icon .symbol > * {
     height: 100%;
     width: 100%;
@@ -168,6 +165,10 @@ grid-layout[scale-font] {
 
 .grid-icon .symbol bg-img[loaded]::after {
     opacity: 0;
+}
+
+.grid-icon .symbol:empty {
+    display: none;
 }
 
 /* Grid icon display values */

@@ -214,8 +214,7 @@ const GRID_ICON_THEMES = {
  * GridIconSymbol can be a string or an object defining the icon symbol.
  * If a string, it can be an icon name or a URL.
  * If an object, it can have a 'url' property for the image URL or a 'text' property for text content.
- * @typedef {IconName | {url: string} | {text: string}} IconSymbol
- * @see /Utilities/Icons/icons-library.js
+ * @typedef {string | {url: string} | {html: string} | {svg: string} | string[]} IconSymbol
  */
 
 /**
@@ -239,7 +238,6 @@ const CARD_RENDERERS = {
         let inSize = size.sub(border);
         let g = borderRadius;;
         return [
-
             `
                 <rect class = "card" x = "${border/2}" y = "${border/2}" width = "${inSize.x}"  height = "${inSize.y}" rx = "${g}" ry = "${g}" />
                 
@@ -309,32 +307,86 @@ const CARD_RENDERERS = {
 
 /** A GridIconSymbol represents the image from a grid icon. */
 class GridIconSymbol extends SvgPlus{
-    /** 
+    /** @type {IconSymbol} The symbol as last set. */
+    #symbol = null;
+
+    /** @type {?"image"|"icon"|"html"} */
+    #type = null;
+
+    /** @type {?(string|string[])} The normalised content for the current type. */
+    #content = null;
+
+    /**
      * @param {IconSymbol} symbol
-     * @param {boolean} [useBackgroundImg=false] - If true, use a background image instead of an img element.
      * */
     constructor(symbol) {
         super("div");
         this.class = "symbol";
-       
-        let url = symbol;
-        if (symbol !== null && typeof symbol == "object" && "url" in symbol) {
-            url = symbol.url;
-        }
+        this.value = symbol;
+    }
 
-        if (typeof url === "string") {
-            let isURL = (url.startsWith("http://") || url.startsWith("https://"));
-            if (isURL) {
-                this.createChild("bg-img", {
-                    src: url,
-                });
-            } else {
-                this.createChild(Icon, {}, url)
-                this.toggleAttribute("icon", true);
+    /**
+     * Converts a symbol into a [type, content] pair.
+     * @param {IconSymbol} symbol
+     * @return {[?("image"|"icon"|"html"), ?(string|string[])]}
+     */
+    static #normalise(symbol) {
+        if (Array.isArray(symbol)) {
+            return symbol.length > 0 ? ["icon", symbol] : [null, null];
+        } else if (typeof symbol === "string") {
+            if (symbol.startsWith("http://") || symbol.startsWith("https://")) {
+                return ["image", symbol];
             }
-        } else if (Array.isArray(url)) {
-            this.createChild(Icon, {}, ...url);
+            return ["icon", [symbol]];
+        } else if (symbol !== null && typeof symbol === "object") {
+            if (symbol.url) return ["image", symbol.url];
+            if (symbol.html) return ["html", symbol.html];
+            if (symbol.svg) return ["html", symbol.svg];
         }
+        return [null, null];
+    }
+
+    /**
+     * @param {?string} type
+     * @param {?(string|string[])} content
+     * @return {boolean} true if the type/content differs from what is currently rendered.
+     */
+    #isChange(type, content) {
+        if (type !== this.#type) return true;
+        if (Array.isArray(content)) {
+            const current = this.#content;
+            return content.length !== current.length || content.some((v, i) => v !== current[i]);
+        }
+        return content !== this.#content;
+    }
+
+    #render() {
+        this.innerHTML = "";
+        this.toggleAttribute("icon", this.#type === "icon");
+        switch (this.#type) {
+            case "image": this.createChild("bg-img", { src: this.#content }); break;
+            case "icon":  this.createChild(Icon, {}, ...this.#content); break;
+            case "html":  this.innerHTML = this.#content; break;
+        }
+    }
+
+    /**
+     * Sets the symbol, only re-rendering if it differs from the current one.
+     * @param {IconSymbol} symbol
+     */
+    set value(symbol) {
+        this.#symbol = symbol ?? null;
+        const [type, content] = GridIconSymbol.#normalise(symbol);
+        if (this.#isChange(type, content)) {
+            this.#type = type;
+            this.#content = content;
+            this.#render();
+        }
+    }
+
+    /** @return {IconSymbol} */
+    get value() {
+        return this.#symbol;
     }
 }
 
@@ -509,8 +561,6 @@ class TextValue extends SvgPlus {
 
 /** A GridIcon represents an item from a topic. */
 class GridIcon extends GridCard {
-    symbolLoaded = false;
-
     /** @type {?TextValue} */
     subtitleElement = null;
 
@@ -537,11 +587,7 @@ class GridIcon extends GridCard {
 
 
         // Add symbol to content box.
-        if ("symbol" in item) {
-           this.symbol = item.symbol;
-        } else {
-            this.symbolLoaded = true;
-        }
+        this.symbolElement = this.content.createChild(GridIconSymbol, {}, item.symbol);
         
         // Add text box with display value to content box.
         this.displayValueElement = this.makeDisplayValueElement();
@@ -592,26 +638,12 @@ class GridIcon extends GridCard {
 
     /** @param {IconSymbol} symbol*/
     set symbol(symbol) {
-        this._symbol = symbol;
-        if (symbol !== null && symbol !== undefined) {
-            let newSymbol = new GridIconSymbol(symbol, true);
-            if (this.symbolElement) {
-                this.content.replaceChild(newSymbol, this.symbolElement);
-            } else {
-                this.content.prepend(newSymbol);
-            }
-            this.symbolElement = newSymbol;
-        } else {
-            if (this.symbolElement) {
-                this.symbolElement.remove();
-            }
-            this.symbolElement = null;
-            this.symbolLoaded = true;
-        }
+        this.symbolElement.value = symbol;
     }
 
+    /** @return {IconSymbol} */
     get symbol() {
-        return this._symbol;
+        return this.symbolElement.value;
     }
 
     /** @param {boolean} hidden */
@@ -640,6 +672,7 @@ class GridIcon extends GridCard {
 
         }
     }
+
     get subtitle() {
         return this._subtitle;
     }   
@@ -650,6 +683,7 @@ class GridIcon extends GridCard {
         this._displayValue = value;
         this.displayValueElement.set(value);
     }
+
     get displayValue() {
         return this._displayValue;
     }
@@ -658,6 +692,7 @@ class GridIcon extends GridCard {
     set utterance(text) {
         this.utteranceText = text;
     }
+
     get utterance() {
         return this.utteranceText;
     }

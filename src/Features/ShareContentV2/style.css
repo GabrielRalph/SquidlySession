@@ -287,7 +287,7 @@ i-bw[i = "text"] {
 
 
 
-.grid-icon.time-input input[type=number] {
+.grid-icon.time-input input {
     height: 100%;
     width: 1.15em;
     font-size: min(calc( var(--width) / 3), calc(var(--height) / 1.5));

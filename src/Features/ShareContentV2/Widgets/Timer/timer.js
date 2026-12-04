@@ -29,6 +29,7 @@ class Timer extends GridCard {
             .createChild("i-bw")
     }
 
+    /** @param {number} t */
     set value(t) {
         this.icon.styles = {
             "--i-bg": `url("${svg2dataUrl(timer_svg(t))}")`
@@ -36,21 +37,36 @@ class Timer extends GridCard {
     }
 }
 
+/**
+ * Replaces the input's selection with text as if the user typed it, so the
+ * browser still fires "input" and "change" (on blur) and keeps undo history.
+ * @param {HTMLInputElement} input focused input
+ * @param {string} text
+ */
+function insertText(input, text) {
+    if (!document.execCommand("insertText", false, text)) {
+        input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+    }
+}
+
 class TimeInput extends GridCard {
     constructor({type = "plain", colorTheme="dark-a"} = {}) {
         super("div", type, colorTheme);
         this.classList.add("time-input");
-        this.minutes = this.content.createChild("input", {
-            type: "number",
-            min: 0,
-            max: 59
-        })
+        // text inputs (rather than number) so the caret position is available
+        const inputProps = {
+            type: "text",
+            inputmode: "numeric",
+            maxlength: 2,
+            autocomplete: "off"
+        }
+        this.minutes = this.content.createChild("input", inputProps);
         this.content.createChild("div", {content: ":"});
-        this.seconds = this.content.createChild("input", {
-            type: "number",
-            min: 0,
-            max: 59
-        })
+        this.seconds = this.content.createChild("input", inputProps);
+
+        this.#addKeyHandling(this.minutes, null, this.seconds);
+        this.#addKeyHandling(this.seconds, this.minutes, null);
 
         this.events = {
             "change": (e) => {
@@ -59,6 +75,63 @@ class TimeInput extends GridCard {
         }
 
         this.value = 60*5
+    }
+
+    /**
+     * Makes an input behave like a two digit field: typed digits overwrite the
+     * digit after the caret, input is limited to two digits and the arrow keys
+     * move between fields at their ends.
+     * @param {HTMLInputElement} input
+     * @param {HTMLInputElement?} prev field to the left
+     * @param {HTMLInputElement?} next field to the right
+     */
+    #addKeyHandling(input, prev, next) {
+        input.addEventListener("keydown", (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const {selectionStart: start, selectionEnd: end, value} = input;
+            const noSelection = start === end;
+
+            if (/^\d$/.test(e.key)) {
+                if (noSelection) {
+                    if (start < value.length) {
+                        // overwrite the digit after the caret
+                        input.setSelectionRange(start, start + 1);
+                    } else if (value.length >= 2) {
+                        e.preventDefault();
+                        // the field is full: carry on typing into the next one
+                        if (next) {
+                            next.focus();
+                            next.setSelectionRange(0, 1);
+                            insertText(next, e.key);
+                        }
+                    }
+                }
+            } else if (e.key === "ArrowRight" && next && !e.shiftKey && noSelection && start === value.length) {
+                e.preventDefault();
+                next.focus();
+                next.setSelectionRange(0, 0);
+            } else if (e.key === "ArrowLeft" && prev && !e.shiftKey && noSelection && start === 0) {
+                e.preventDefault();
+                prev.focus();
+                prev.setSelectionRange(prev.value.length, prev.value.length);
+            } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                // keep the step behaviour of the old number inputs
+                e.preventDefault();
+                const n = (parseInt(value, 10) || 0) + (e.key === "ArrowUp" ? 1 : -1);
+                input.value = String(Math.max(0, Math.min(59, n))).padStart(2, "0");
+                input.dispatchEvent(new Event("change", {bubbles: true}));
+            } else if (e.key.length === 1) {
+                // any other printable character
+                e.preventDefault();
+            }
+        });
+
+        // catch non digit input that doesn't come from a key press (paste, drop, ...)
+        input.addEventListener("beforeinput", (e) => {
+            if (!e.inputType.startsWith("insert")) return;
+            const data = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
+            if (!/^\d*$/.test(data)) e.preventDefault();
+        });
     }
 
     padValue() {
@@ -169,9 +242,13 @@ class TimerWidget extends GridLayout {
 
         this.input = this.add(new TimeInput(), 1, [1,2])
         this.input.addEventListener("change", (e) => {
-            if (!this.#finish) return;
+            if (!this.#finish && !this.#paused) return;
             // clamp the typed value
             this.input.value = this.input.value;
+            if (this.#paused) {
+                // restart the (still paused) count down from the new value
+                this.#startTime = this.#pausedAt;
+            }
             this.#setTime = this.input.value;
             this.#updateState();
         });
@@ -184,8 +261,8 @@ class TimerWidget extends GridLayout {
     toggleMute(bool = !this.#audioMuted) {
         this.#audioMuted = !!bool;
         this.audio.muted = this.#audioMuted;
-        this.icons.sound.symbol = this.#audioMuted 
-            ? "speaker-off-2" 
+        this.icons.sound.symbol = this.#audioMuted
+            ? "speaker-off-2"
             : "speaker-2";
     }
 
@@ -324,7 +401,7 @@ class TimerWidget extends GridLayout {
         this.icons.stop.disabled = this.#finish;
         // this.icons.plusOne.disabled = !this.#finish;
         this.icons.play.symbol = this.#paused || this.#finish ? "play" : "pause";
-        this.input.locked = !this.#finish;
+        this.input.locked = !this.#finish && !this.#paused;
         if (this.#finish) {
             this.timer.value = 0;
             this.input.value = this.#setTime;
@@ -349,7 +426,10 @@ class TimerWidget extends GridLayout {
                 this.#startAudio(AUDIO_START_THRESHOLD - remaining)
             }
             this.timer.value = elapsed / this.#setTime;
-            this.input.value = remaining;
+            // don't overwrite the input while the user is editing it (when paused)
+            if (!this.input.matches(":focus-within")) {
+                this.input.value = remaining;
+            }
         }
     }
 }
