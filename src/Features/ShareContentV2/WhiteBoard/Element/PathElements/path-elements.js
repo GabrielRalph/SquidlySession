@@ -60,9 +60,16 @@ export class PathElement extends WhiteBoardElementBase {
     }
 
     isIntersection(points) {
-        let intersection = findPathIntersections(this.actualPath, "M"+points.join("L"));
-        let isIntrsection = intersection.length > 0;
-        return isIntrsection;
+        let other = "M" + points.join("L");
+        let intersection = findPathIntersections(this.actualPath, other);
+        console.log("[hit-test]", {
+            id: this.id,
+            actualPath: this.actualPath,
+            rendered: this.path.getAttribute("d"),
+            other,
+            hits: intersection.length
+        });
+        return intersection.length > 0;
     }
 
 

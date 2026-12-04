@@ -334,7 +334,7 @@ class GridIconSymbol extends SvgPlus{
         if (Array.isArray(symbol)) {
             return symbol.length > 0 ? ["icon", symbol] : [null, null];
         } else if (typeof symbol === "string") {
-            if (symbol.startsWith("http://") || symbol.startsWith("https://")) {
+            if (/^(https?:|data:|blob:)/.test(symbol)) {
                 return ["image", symbol];
             }
             return ["icon", [symbol]];

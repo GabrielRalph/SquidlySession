@@ -321,8 +321,12 @@ i-bw[i = "text"] {
 }
 
 .grid-icon[hint]::after {
-     --__r: var(--hint-rows, 1);
+    --__r: var(--hint-rows, 1);
     --__c: var(--hint-cols, 4);
+
+    --hint-delay: 0.5s;
+    --hint-trans-speed: 0.5s;
+
     content: attr(hint);
     position: absolute;
     top: 0;
@@ -332,7 +336,6 @@ i-bw[i = "text"] {
     transform: translate(0, calc(100% + var(--space) * 2));
     background: #d1cdc8b8;
     border-radius: var(--border-radius);
-    /* border: var(--_grid-icon-border) solid #8e8883; */
     padding: 0.5em;
     box-sizing: border-box;
     color: black;
@@ -340,7 +343,7 @@ i-bw[i = "text"] {
     z-index: 1000;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.5s ease;
+    transition: opacity var(--hint-trans-speed) ease;
 
     display: flex;
     align-items: center;
@@ -361,10 +364,9 @@ i-bw[i = "text"] {
 }
 
 
-
 .grid-icon[hint]:hover::after {
     opacity: 1;
-    transition: opacity 0.5s ease 1s;  
+    transition: opacity var(--hint-trans-speed) ease var(--hint-delay);
     pointer-events: all;
 }
 
@@ -378,14 +380,12 @@ i-bw[i = "text"] {
     transform: translate(0, 50%);
     content: '';
     z-index: 999;
-    pointer-events: none;
-    animation: fadeIn 0.5s ease forwards;
-    animation-delay: 1s;
+    pointer-events: all;
 }
 .grid-icon[hint][hint-position="left"]:hover::before {
     left: 0;
     transform: translate(-50%, 0);
-}
+} 
 
 @keyframes fadeIn {
     from { pointer-events: none; }
