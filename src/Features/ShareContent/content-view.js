@@ -48,14 +48,6 @@ async function renderPDF(canvas, pdfDoc, pageNum, maxDimension) {
   }).promise;
 }
 
-// Local meeting controls must keep their native mouse/keyboard behavior.
-function isViewerControlEvent(event) {
-  // The gesture listener is on the shadow host: event.target is retargeted
-  // to content-viewer there, even when the real target is a select/button.
-  const path = event.composedPath?.() || [event.target];
-  return path.some(node => node?.closest?.(".rc-status-notice, .tool-bar-area"));
-}
-
 class ContentFrame extends SvgPlus {
   transformable = true;
   _scale = 1;
@@ -92,7 +84,7 @@ class ContentFrame extends SvgPlus {
     root.events = {
 
       mousewheel: (e) => {
-        if (this._remoteInput || isViewerControlEvent(e)) return;
+        if (this._remoteInput) return;
         if (this.transformable) {
           let pixelPos = new Vector(e.clientX, e.clientY);
           let wscale = 600 / this.scale;
@@ -103,7 +95,7 @@ class ContentFrame extends SvgPlus {
       },
 
       mousemove: (e) => {
-          if (this._remoteInput || isViewerControlEvent(e)) return;
+          if (this._remoteInput) return;
           if (selected && e.buttons == 1 && this.transformable) {
             let point = new Vector(e.clientX, e.clientY);
             if (last == null) last = point;
@@ -119,7 +111,7 @@ class ContentFrame extends SvgPlus {
       },
 
       mousedown: (e) => {
-        if (this._remoteInput || isViewerControlEvent(e)) return;
+        if (this._remoteInput) return;
         selected = true;
         e.preventDefault();
       },
@@ -130,14 +122,14 @@ class ContentFrame extends SvgPlus {
       },
 
       mouseup: (e) => {
+        if (this._remoteInput) return;
         last = null; selected = false;
-        if (this._remoteInput || isViewerControlEvent(e)) return;
         e.preventDefault();
 
       },
 
-      dblclick: (e) => {
-        if (this._remoteInput || isViewerControlEvent(e)) return;
+      dblclick: () => {
+        if (this._remoteInput) return;
         if (this.transformable) {
             this.resetTransform();
         }
@@ -494,23 +486,15 @@ export class ContentViewer extends OccupiableWindow {
         this.root.dispatchEvent(new Event("rc-resume"));
       } },
     });
-    this.sharingErrorNotice = this.createChild("div", {class:"rc-status-notice"});
-    this.sharingErrorNotice.hidden = true;
-    this.sharingErrorNotice.setAttribute("role", "alert");
-    this.sharingErrorNotice.createChild("strong", {content:"Window sharing"});
-    this.sharingErrorDetail = this.sharingErrorNotice.createChild("span");
-    this.sharingErrorNotice.createChild("button", {type:"button", class:"rc-control-action", content:"Try again",
-      events:{click:() => { this.sharingErrorNotice.hidden = true; this.root.dispatchEvent(new Event("screen")); }}});
-    this.sharingErrorNotice.createChild("button", {type:"button", class:"rc-control-action", content:"Share a browser tab or screen instead",
-      events:{click:() => { this.sharingErrorNotice.hidden = true; this.root.dispatchEvent(new Event("browser-share")); }}});
-    this.sharingErrorNotice.createChild("button", {type:"button", class:"rc-control-action", content:"Cancel",
-      events:{click:() => { this.sharingErrorNotice.hidden = true; }}});
+    this.remoteControlPause = this.createChild("button", {
+      type: "button", class: "rc-control-action rc-pause-control", content: "Pause control",
+      events: { click: (event) => {
+        event.stopPropagation();
+        this.root.dispatchEvent(new Event("rc-pause"));
+      } },
+    });
+    this.remoteControlPause.hidden = true;
     this.loader = this.createChild(Loader)
-  }
-
-  showSharingError(message) {
-    this.sharingErrorDetail.textContent = message;
-    this.sharingErrorNotice.hidden = false;
   }
 
   _make_tools(){
@@ -593,13 +577,6 @@ export class ContentViewer extends OccupiableWindow {
       "access-click": (e) => this.root.dispatchEvent(new AccessEvent("remote-control", e))
     }}, "cursor", "remote control");
 
-    this.remoteControlPause = iconsList.createChild(ToolIcon, {showable: true, name: "pause-control", events: {
-      "access-click": () => {
-        if (this._rcPauseAction) this.root.dispatchEvent(new Event(this._rcPauseAction));
-      }
-    }}, "pause", "pause control");
-    this.remoteControlPause.hidden = true;
-
     this.iconsList = iconsList;
   }
 
@@ -622,32 +599,21 @@ export class ContentViewer extends OccupiableWindow {
     else this.root.removeAttribute("rc-surface");
 
     this.content.setRemoteInput(isController && statusCode === "ready");
-    const sourceChanged = statusCode === "source_changed";
-    this.root.toggleAttribute("rc-source-changed", sourceChanged);
-    const showNotice = sourceChanged || (enabled && statusCode !== "ready");
+    const showNotice = enabled && statusCode !== "ready";
     this.remoteControlNotice.hidden = !showNotice;
     const windowControl = isReceiver && state.surface === "window";
-    const manuallyPaused = statusCode === "paused_by_sharer";
-    const canPause = ["ready", "preparing_window", "window_in_use"].includes(statusCode);
-    const showPauseTool = enabled && windowControl && (canPause || manuallyPaused);
-    this._rcPauseAction = showPauseTool ? (manuallyPaused ? "rc-resume" : "rc-pause") : null;
-    this.remoteControlPause.hidden = !showPauseTool;
-    this.remoteControlPause.displayValue = manuallyPaused ? "resume control" : "pause control";
-    this.remoteControlPause.symbol = manuallyPaused ? "play" : "pause";
-    this.remoteControlResume.hidden = !windowControl || ["surface_selection_required", "checking", "preparing_window", "window_in_use", "agent_update_required"].includes(statusCode);
+    this.remoteControlPause.hidden = !(windowControl && statusCode === "ready");
+    this.remoteControlResume.hidden = !windowControl || ["checking", "preparing_window", "agent_update_required"].includes(statusCode);
     this.remoteControlResume.textContent = statusCode === "agent_offline" ? "Reconnect" : "Resume control";
     if (showNotice) {
-      const copy = remoteControlStatusCopy(statusCode, state.isSharer ?? isReceiver);
+      const copy = remoteControlStatusCopy(statusCode, isReceiver);
       this.remoteControlNoticeTitle.textContent = copy.title;
       this.remoteControlNoticeDetail.textContent = copy.detail;
     }
 
     if (this.remoteControlButton) {
       this.remoteControlButton.toggleAttribute("on", enabled);
-      if (enabled && statusCode === "surface_selection_required") this.remoteControlButton.displayValue = isReceiver ? "confirm control" : "waiting for control";
-      else if (enabled && statusCode === "window_in_use") this.remoteControlButton.displayValue = "waiting for control";
-      else if (enabled && statusCode === "preparing_window") this.remoteControlButton.displayValue = "preparing control";
-      else if (enabled && statusCode !== "ready") this.remoteControlButton.displayValue = "control paused";
+      if (enabled && statusCode !== "ready") this.remoteControlButton.displayValue = "control paused";
       else if (isController) this.remoteControlButton.displayValue = "controlling";
       else this.remoteControlButton.displayValue = "remote control";
     }

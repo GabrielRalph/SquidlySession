@@ -1,58 +1,49 @@
 export const RC_STATUS_KEY = "status";
 
-/** Copy displayed over the shared stream for both people in the session. */
+/** Five user-facing states; protocol reasons remain available for diagnostics. */
 export function remoteControlStatusCopy(code, isSharer) {
-  const action = {
-    capture_unavailable: ["Remote control ended", isSharer
-      ? "Window sharing ended. Share the window again to allow control."
-      : "Waiting for the sharer to share the window again."],
-    surface_selection_required: ["Share with RemoteAgent to allow control", isSharer
-      ? "Share the window using RemoteAgent. Browser sharing can continue without remote control."
-      : "Ask the sharer to share the window using RemoteAgent to allow control."],
-    checking: ["Checking remote control", "Waiting for the shared window to be ready."],
-    preparing_window: ["Bringing shared window to front", isSharer
-      ? "Control will continue automatically. You can keep using the meeting controls."
-      : "Waiting for the shared window to come forward. Control will continue automatically."],
-    paused_by_sharer: ["Remote control paused", isSharer
-      ? "Select Resume control when you are ready to continue."
-      : "The sharer paused control. Waiting for them to resume."],
-    window_in_use: ["Waiting for remote control", isSharer
-      ? "Another control connection is still active on this Mac. Control will continue automatically when it ends."
-      : "Waiting for the sharer’s Mac to finish another control connection. Control will continue automatically."],
-    window_binding_unavailable: ["Remote control paused", isSharer
-      ? "This window could not be prepared for control. Select the shared window again."
-      : "Waiting for the sharer to select the shared window again."],
-    agent_offline: ["Remote control paused", isSharer
-      ? "Cannot connect to RemoteAgent. If it is already open, check your browser connection and try again."
-      : "Waiting for the sharer to connect to RemoteAgent."],
-    agent_update_required: ["Remote control paused", isSharer
-      ? "Update and restart RemoteAgent to resume control."
-      : "The sharer needs to update RemoteAgent."],
-    surface_unmatched: ["Remote control paused", isSharer
-      ? "The shared window could not be identified. Stop sharing and select it again."
-      : "Waiting for the sharer to select the shared window again."],
-    window_unavailable: ["Remote control paused", isSharer
-      ? "Select Resume control to restore the shared window. If it was closed, share it again."
-      : "Waiting for the sharer to restore the shared window."],
-    window_minimized: ["Remote control paused", isSharer
-      ? "You minimized the shared window. Select Resume control to restore it."
-      : "The sharer minimized the shared window. Waiting for them to resume control."],
-    window_not_visible: ["Remote control paused", isSharer
-      ? "The shared window is not visible on this desktop. Return to its desktop or show it, then select Resume control."
-      : "Waiting for the sharer to return to the shared window and resume control."],
-    source_changed: ["Remote control turned off", isSharer
-      ? "The shared content changed. The other participant can start remote control again for this content."
-      : "The shared content changed. Select Remote control to start again for this content."],
-    window_not_frontmost: ["Remote control paused", isSharer
-      ? "The shared window could not be brought to the front. Close any system dialogs, then select Resume control."
-      : "Waiting for the sharer to bring the shared window back."],
-    window_obscured: ["Remote control paused", isSharer
-      ? "Select Resume control to bring the shared window to the front."
-      : "Waiting for the sharer to resume control of the shared window."],
-    window_focus_unavailable: ["Remote control paused", isSharer
-      ? "Allow Accessibility access for RemoteAgent, then select Resume control."
-      : "Waiting for the sharer to allow RemoteAgent Accessibility access."],
+  const connecting = ["checking", "preparing_window", "reconnecting_window", "window_not_frontmost", "window_obscured"];
+  const confirming = ["window_selection_pending", "window_selection_required"];
+  const group = code === "ready" ? "ready" : code === "paused_by_sharer" ? "paused"
+    : confirming.includes(code) ? "confirmation" : connecting.includes(code) ? "connecting" : "attention";
+  const titles = {ready: "Remote control active", paused: "Remote control paused",
+    confirmation: "Confirm shared window", connecting: "Connecting remote control", attention: "Remote control needs attention"};
+  const reasons = {
+    ready: "Control is active for the confirmed shared window.",
+    checking: "Connecting to RemoteAgent and checking the selected window.",
+    preparing_window: "Restoring the selected window. You can retry if it takes too long.",
+    reconnecting_window: "Reconnecting to the previously confirmed window.",
+    window_not_frontmost: "The selected window will be restored for your next click or key.",
+    window_obscured: "The selected window will be restored for your next click or key.",
+    window_selection_pending: isSharer
+      ? "Point to the shared window, click it, then select Allow control in RemoteAgent."
+      : "Waiting for the sharer to confirm the shared window.",
+    window_selection_required: isSharer ? "Choose the window you are sharing to allow control."
+      : "Ask the sharer to confirm the shared window.",
+    paused_by_sharer: isSharer ? "Select Resume control when you are ready."
+      : "Waiting for the sharer to resume control.",
+    window_binding_unavailable: isSharer ? "Choose the shared window again to retry confirmation."
+      : "The sharer needs to choose the shared window again.",
+    surface_unmatched: isSharer ? "Choose the shared window again to confirm the control target."
+      : "The sharer needs to confirm the control target again.",
+    agent_offline: isSharer ? "Open RemoteAgent, then retry the connection."
+      : "Waiting for the sharer to connect RemoteAgent.",
+    agent_update_required: isSharer ? "Update and restart RemoteAgent, then retry the connection."
+      : "The sharer needs to update RemoteAgent.",
+    window_in_use: isSharer ? "Stop control in the other session, then retry here."
+      : "The sharer needs to finish control in the other session.",
+    window_unavailable: isSharer ? "Restore the shared window and retry. If it was closed, share a window again."
+      : "The sharer needs to restore or share the window again.",
+    window_focus_unavailable: isSharer ? "Allow Accessibility access for RemoteAgent, then retry."
+      : "The sharer needs to allow RemoteAgent Accessibility access.",
+    operation_timeout: isSharer ? "The request timed out. Retry to reconnect and confirm the shared window."
+      : "The sharer needs to retry the remote-control connection.",
   };
-  const [title, detail] = action[code] || action.checking;
-  return { title, detail };
+  const choose = confirming.includes(code) || ["window_binding_unavailable", "surface_unmatched"].includes(code);
+  return {group, title: titles[group], detail: reasons[code] || (isSharer
+    ? "Retry remote control. If the problem continues, choose the shared window again."
+    : "The sharer needs to retry remote control."),
+    actionLabel: code === "ready" ? "Pause control" : choose ? "Choose window"
+      : code === "paused_by_sharer" ? "Resume control" : "Retry control",
+    busy: code === "window_selection_pending" || code === "reconnecting_window"};
 }

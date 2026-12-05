@@ -168,10 +168,6 @@ access-button[name="right"] {
 access-button[name="remote-control"] {
     grid-column: 5;
 }
-access-button[name="pause-control"] {
-    grid-column: 5;
-    grid-row: 3;
-}
 access-button[name="left"], access-button[name="right"], access-button[name="up"], access-button[name="down"], access-button[name="remote-control"] {
     grid-row: 4;
 }
@@ -229,13 +225,6 @@ content-viewer .rc-status-notice[hidden] {
     display: none;
 }
 
-content-viewer[rc-source-changed] .rc-status-notice:not([hidden]) {
-    top: auto;
-    bottom: 1em;
-    transform: translateX(-50%);
-    font-size: 0.8em;
-}
-
 content-viewer .rc-control-action {
     pointer-events: auto;
     align-self: center;
@@ -252,6 +241,13 @@ content-viewer .rc-control-action {
 content-viewer .rc-control-action:focus-visible {
     outline: 3px solid #35bf65;
     outline-offset: 3px;
+}
+
+content-viewer .rc-pause-control {
+    position: absolute;
+    z-index: 5;
+    right: 1em;
+    bottom: 1em;
 }
 
 content-viewer .rc-control-action[hidden] {
@@ -275,5 +271,3 @@ content-frame[remote-control] {
     opacity: 0.2;
     pointer-events: none;
 }
-
-content-viewer .rc-control-action:disabled { opacity: 0.5; cursor: default; }
