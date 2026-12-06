@@ -38,7 +38,6 @@ export class RemoteAgentClient {
     this._reconnectTimer = 0;
     this._connecting = false;
     this._loggedWaiting = false;
-    this._pending = [];
     this._presentationAction = null;
     this._resumeRequired = false;
     this._manualPause = false;
@@ -67,7 +66,6 @@ export class RemoteAgentClient {
     this._finishOperation();
     this._clearReconnect();
     this._clearMatchTimer();
-    this._pending = [];
     this._loggedWaiting = false;
     this.bounds = null;
     this.statusCode = "checking";
@@ -100,8 +98,8 @@ export class RemoteAgentClient {
   }
 
   /**
-   * Ask the agent to map normalized coords onto the captured window/display.
-   * Injection bounds are only set after a successful unique match.
+   * Refresh control bounds for the shared surface. Window control requires
+   * a user-confirmed window ID and explicit permission from the agent.
    * @param {{surface?: string|null, width: number, height: number}} info
    */
   matchSurface(info) {
@@ -273,7 +271,6 @@ export class RemoteAgentClient {
     this._resumeToken = null;
     this._windowConfirmation = null;
     this._windowResume = false;
-    this._pending = [];
     this.bounds = null;
     this.statusCode = reason === "control_request_timeout" ? "operation_timeout" : "checking";
     if (ws) {
@@ -281,25 +278,6 @@ export class RemoteAgentClient {
       try { ws.close(1000, reason); } catch { /* transport already closed */ }
     }
     this._emitStatus();
-  }
-
-  _queue(command) {
-    if (command.type === "mouse.move") {
-      const last = this._pending[this._pending.length - 1];
-      if (last && last.type === "mouse.move") {
-        this._pending[this._pending.length - 1] = command;
-        return;
-      }
-    }
-    this._pending.push(command);
-    if (this._pending.length > 32) this._pending.shift();
-  }
-
-  _flushPending() {
-    if (!this.bounds) return;
-    const queued = this._pending;
-    this._pending = [];
-    for (const command of queued) this.send(command);
   }
 
   _open() {
@@ -351,9 +329,8 @@ export class RemoteAgentClient {
       if (event?.code === 4000) this._wanted = false;
       this._finishOperation();
       if ([1000, 1001, 4000].includes(event?.code)) this._resumeToken = null;
-      this._pending = [];
       this._connecting = false;
-      if (wasOurs) this._ws = null;
+      this._ws = null;
       this.bounds = null;
       this.statusCode = "agent_offline";
       this._surfaceId = null;
@@ -456,15 +433,7 @@ export class RemoteAgentClient {
       : allowed ? "ready" : data.pauseReason || "surface_unmatched";
     this._resumeRequired = !allowed;
     this.bounds = allowed ? bounds : null;
-    const label = [data.kind, data.owner, data.name].filter(Boolean).join(" ");
-    console.log(
-      "%cremote-agent",
-      "color:#3d9a6a",
-      `surface ${Math.round(bounds.width)}×${Math.round(bounds.height)} @ ${Math.round(bounds.x)},${Math.round(bounds.y)}`,
-      label,
-    );
     this._emitStatus();
-    this._flushPending();
   }
 
   _scheduleReconnect(error) {
