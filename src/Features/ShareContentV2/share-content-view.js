@@ -220,6 +220,17 @@ class ShareContentTools extends SvgPlus {
                 }
             },
         ])
+        // locks the participant's buttons, only shown to the host (see canLock)
+        this.lockIcon = shareTools.addGridIcon({
+            symbol: "unlocked",
+            colorTheme: "action",
+            events: {
+                "access-click": (e) => dispatch("lock", e)
+            },
+            props: {hint: HINT_TEXT.Lock, "hint-position": "bottom-left"}
+        }, 0, 7);
+        this.canLock = false;
+
         this.shareTools = shareTools;
         this.shareWidgets.setIcon("timer", timer);
         this.shareWidgets.setIcon("dice", dice)
@@ -246,6 +257,34 @@ class ShareContentTools extends SvgPlus {
         for (const icon of this.pageIcons) icon.toggleAttribute("i-hidden", total <= 1);
         prev.disabled = display.page <= 1;
         next.disabled = display.page >= total;
+    }
+
+    /** Shows the lock button (for the host only).
+     * @param {boolean} value */
+    set canLock(value) {
+        this._canLock = !!value;
+        // toggle the attribute directly, see updatePageIcons
+        this.lockIcon.toggleAttribute("i-hidden", !this._canLock);
+    }
+    get canLock() {
+        return this._canLock;
+    }
+
+    /** True when the participant's buttons are locked by the host. The
+     *  host's lock button is highlighted, while for the participant every
+     *  button is disabled and the annotation tools are closed.
+     * @param {boolean} value */
+    set locked(value) {
+        value = !!value;
+        this._locked = value;
+        this.lockIcon.highlight = value;
+        this.lockIcon.symbol = value ? "locked" : "unlocked";
+        const disable = value && !this.canLock;
+        if (disable && this.annotating) this.annotating = false;
+        this.toggleAttribute("locked", disable);
+    }
+    get locked() {
+        return this._locked ?? false;
     }
 
     /** The type of the shared content. The screen / file icons show a stop
@@ -301,7 +340,7 @@ class ShareContentTools extends SvgPlus {
  * board's background: panning and zooming the board moves both together.
  *
  * Events (dispatched on .root):
- *   "close", "screen", "clear", "file"  AccessEvents from the tool buttons
+ *   "close", "screen", "clear", "file", "lock"  AccessEvents from the tool buttons
  *   "page"             the user changed the pdf page (see .page)
  *   "viewchange"       the user panned/zoomed, event.view (see .view)
  *   "areasize"         the content area was resized, event.size {x, y} (px)

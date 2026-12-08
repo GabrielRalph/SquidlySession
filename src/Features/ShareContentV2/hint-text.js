@@ -16,6 +16,7 @@ const HINT_TEXT = {
     Eraser:         "Erase individual marks or annotations",
     Undo:           "Reverse your last annotation change ",
     Redo:           "Restore your last undone change",
+    Lock:           "Lock or unlock the participant's sharing buttons",
     Camera:         "Capture an image of your shared and annotated screen",
 }
 export default HINT_TEXT;

@@ -47,6 +47,7 @@ function clearEndedEvents(stream) {
  *   view-size/{user}   {{x, y}} the size of each user's content area (px)
  *   widgets            {{widget, widgetStates}} the displayed widget and the
  *                      state of every widget (see ShareWidgets)
+ *   locked             {boolean} the host disabled the participant's buttons
  */
 export default class ShareContent extends Features {
     _isSharing = false;
@@ -65,6 +66,12 @@ export default class ShareContent extends Features {
             clear: (e) => e.waitFor(this.clearContent()),
             file: (e) => e.waitFor(["pdf", "image"].includes(this.contentView.contentType) ?
                 this.clearContent() : this.shareFile()),
+            // only the host can lock / unlock the participant's buttons
+            lock: (e) => {
+                if (this.sdata.me === "host") {
+                    e.waitFor(this.sdata.set("locked", !this.contentView.tools.locked));
+                }
+            },
         }
         this.session.toolBar.addMenuItems("share", [
             {
@@ -312,6 +319,11 @@ export default class ShareContent extends Features {
 
 
         this._initialiseViewAspect();
+
+        // the host locks / unlocks the participant's buttons
+        const tools = this.contentView.tools;
+        tools.canLock = this.sdata.me === "host";
+        this.sdata.onValue("locked", (locked) => tools.locked = locked === true);
 
         // sync the widgets (which one is displayed and each widget's state).
         // Setting .state does not dispatch "change", so this doesn't echo.

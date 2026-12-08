@@ -157,6 +157,15 @@ file-loader[progress] .icon path {
     pointer-events: none;
 }
 
+/* the host locked the participant's buttons. pointer-events: none also hides
+   the buttons from dwell / switch clicks (see AccessButton.isVisible) */
+.sc-tools[locked] > * {
+    opacity: 0.4;
+}
+.sc-tools[locked] * {
+    pointer-events: none !important;
+}
+
 .dynamic-options {
     grid-column: 2;
     grid-row: 2;
