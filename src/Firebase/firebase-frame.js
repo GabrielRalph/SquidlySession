@@ -258,6 +258,11 @@ export class FirebaseFrame {
     async uploadFile(file, path, statusCallback, metadata, getURL = true) {
       return await FB.uploadFileToCloud(file, this.getStoragePath(path), statusCallback, metadata, getURL);
     }
+
+    /** Delete file from storage by path */
+    async deleteFile(path) {
+      return await FB.deleteFile(this.getStoragePath(path));
+    }
   
     /** Ends all listeners and removes the app database */
     close(remove = true) {

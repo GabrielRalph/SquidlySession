@@ -2,6 +2,7 @@ const HINT_TEXT = {
     Annotate:       "Draw, write or add shapes and emojis",
     ShareScreen:    "Share your screen with other participants",
     ShareFile:      "Open and share a PDF or supported image",
+    AddFile:        "Upload a new PDF or image to share",
     Timer:          "Open a countdown time for your session",
     DiceRoller:     "Roll a virtual dice during your session",
     BackToSharing:  "Close annotation tools and return to sharing",

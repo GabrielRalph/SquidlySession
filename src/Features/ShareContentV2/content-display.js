@@ -108,9 +108,42 @@ class ContentFrame extends SvgPlus {
         this.video.srcObject = stream;
     }
 
-    /** @param {string} url  */
-    set imageSrc(url) {
-        this.image.src = url;
+    /** Shows an image. The current image is hidden straight away (so the
+     *  previously shared image never shows while the new one loads) and the
+     *  new one is only shown once it has loaded and decoded.
+     * @param {string} url
+     * @return {Promise<boolean>} resolves true once shown, false if it failed
+     *                            to load or another image was set meanwhile */
+    async loadImage(url) {
+        const {image} = this;
+        this._imageURL = url;
+        image.toggleAttribute("image-loaded", false);
+
+        // preload off screen, with CORS like the displayed image
+        const pre = new Image();
+        pre.crossOrigin = "anonymous";
+        pre.src = url;
+        try {
+            await pre.decode();
+        } catch (e) {
+            if (this._imageURL === url) log("image failed to load", url);
+            return false;
+        }
+        if (this._imageURL !== url) return false;
+
+        image.src = url;
+        // already cached and decoded, so this resolves almost immediately
+        try { await image.decode(); } catch (e) {}
+        if (this._imageURL !== url) return false;
+
+        image.toggleAttribute("image-loaded", true);
+        return true;
+    }
+
+    /** Stops showing any image (an image still loading is not shown). */
+    clearImage() {
+        this._imageURL = null;
+        this.image.toggleAttribute("image-loaded", false);
     }
 
     /** @param {?("pdf" | "image" | "stream")} type  */
@@ -282,6 +315,7 @@ class ContentDisplay extends SvgPlus {
             this.displayType = null;
             this._url = null;
             this.pdfDoc = null;
+            this.content.clearImage();
             this.#updatePageAttributes();
             return;
         }
@@ -289,6 +323,7 @@ class ContentDisplay extends SvgPlus {
         let { url, page, type } = contentInfo;
         if (url != this.url) {
             // Change of content
+            if (type !== "image") this.content.clearImage();
             this.displayType = type;
             switch (type) {
                 case "pdf":
@@ -308,9 +343,17 @@ class ContentDisplay extends SvgPlus {
                 case "image":
                     this._url = url;
                     this.pdfDoc = null;
-                    this.content.imageSrc = url;
-                    this.loader.progress = 1;
-                    this.loader.hide(500);
+                    // cancel a pdf still loading so it doesn't show once loaded
+                    this.loadingPDFPromise?.abort();
+                    this.#updatePageAttributes();
+                    this.loader.show(400);
+                    this.loader.progress = 0.8;
+                    await this.content.loadImage(url);
+                    // only hide the loader if this is still the shared image
+                    if (this._url === url) {
+                        this.loader.progress = 1;
+                        this.loader.hide(500);
+                    }
                     break;
             }
             this.#updatePageAttributes();

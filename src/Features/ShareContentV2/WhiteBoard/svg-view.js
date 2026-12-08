@@ -328,7 +328,9 @@ class ViewBox {
     })
 
     svg.addEventListener("wheel", (e) => {
-      let deltaS = e.deltaY * 0.002;
+      // trackpad pinches arrive as wheel events (with ctrlKey) so this
+      // handles both. Negated to reverse the zoom direction.
+      let deltaS = -e.deltaY * 0.002;
       let point = this.screenToSVG(e);
 
       this.scaleAtPoint(deltaS, point, e);
