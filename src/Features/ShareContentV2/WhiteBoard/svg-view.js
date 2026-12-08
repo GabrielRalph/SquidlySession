@@ -43,6 +43,10 @@ class ViewBox {
     /** @type {?function} called after the user pans or zooms */
     this.onuserchange = null;
 
+    /** Prevents the user panning and zooming whatever the tool (the tools
+     *  set isPanLocked / isZoomLocked themselves, so this overrides them) */
+    this.isViewLocked = false;
+
     let updating = false
     this.update = () => {
       if (!updating) {
@@ -235,6 +239,8 @@ class ViewBox {
   }
 
   scaleAtPoint(sDelta, screenPoint, e) {
+    // still prevent default so a locked pinch doesn't zoom the page instead
+    if (this.isViewLocked) { e.preventDefault(); return }
     if (this.isZoomLocked) return
 
     let {scale, offset} = this;
@@ -276,7 +282,7 @@ class ViewBox {
   }
 
   drag(delta, e) {
-    if (this.isPanLocked) return
+    if (this.isPanLocked || this.isViewLocked) return
 
     if (this.linked_element) {
       this.offset = this.offset.add(delta);
@@ -368,6 +374,15 @@ export class SvgView extends SvgPlus {
 
     set isPanLocked(val) {
         this.viewBoxX.isPanLocked = val
+    }
+
+    /** Prevents the user panning and zooming, overriding the tools.
+     * @param {boolean} val */
+    set isViewLocked(val) {
+        this.viewBoxX.isViewLocked = !!val
+    }
+    get isViewLocked() {
+        return this.viewBoxX.isViewLocked
     }
   
     set data(value){

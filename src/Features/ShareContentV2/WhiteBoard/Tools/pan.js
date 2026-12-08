@@ -15,7 +15,7 @@ export function mousedown(e, wb) {
 
 export function dblclick(e, wb) {
     e.preventDefault();
-    wb.resetView();
+    if (!wb.isViewLocked) wb.resetView();
 }
 
 export function clearSelectionOnSelect(){

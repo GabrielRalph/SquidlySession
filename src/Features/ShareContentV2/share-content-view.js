@@ -407,7 +407,8 @@ class ShareContentTools extends SvgPlus {
 
     /** True when the participant's buttons are locked by the host. The
      *  host's lock button is highlighted, while for the participant every
-     *  button is disabled and the annotation tools are closed.
+     *  button is disabled, the annotation tools are closed and the content
+     *  can't be panned or zoomed.
      * @param {boolean} value */
     set locked(value) {
         value = !!value;
@@ -417,6 +418,8 @@ class ShareContentTools extends SvgPlus {
         const disable = value && !this.canLock;
         if (disable && this.annotating) this.annotating = false;
         this.toggleAttribute("locked", disable);
+        // the participant can't pan / zoom either, they follow the host's view
+        this.whiteboard.isViewLocked = disable;
     }
     get locked() {
         return this._locked ?? false;
