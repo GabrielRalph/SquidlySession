@@ -2,9 +2,6 @@ import { delay } from "../Utilities/usefull-funcs.js";
 import * as FB from "./firebase.js"
 import { FirebaseFrame } from "./firebase-frame.js";
 
-const UPDATE_CYCLE_TIME_MS = 3 * 1000;
-const MAX_TIME_SINCE_PING = 5 * 1000;
-
 export const ERROR_CODES = {
     REQUEST_DATA: 0,
     REQUEST_AUTH: 1,
@@ -71,71 +68,38 @@ export class SessionConnection extends FirebaseFrame {
         })
     }
 
-    async startUpdating(){
-        let makeTimeout = (key) => {
-            return setTimeout(() => {
-                this.activeUsers[key].active = false;
-                this._triggerEvent("left", key, "timeout");
-            }, MAX_TIME_SINCE_PING)
-        }
+    startUpdating() {
+        const myKey = this.updateKey;
 
-        let onChange = (time, uid) => {
-            const key = uid == "host" ? "host" : "participant";
-            const {activeUsers} = this;
+        // Register this connection; re-runs automatically on every reconnect
+        const stop = FB.onValue(FB.ref(".info/connected"), async (snap) => {
+            if (snap.val() !== true || !this.hasJoined) return;
+            const connRef = FB.push(this.appRef(`connections/${myKey}`));
+            await FB.onDisconnect(connRef).remove();
+            await FB.set(connRef, true);
+            this.onDisconnect("lastDisconnect").set(FB.serverTimestamp())
+        });
+        this.listeners.add(stop);
 
-            if (time != null) {
-                let dt = new Date().getTime() - time;
-                if (dt > MAX_TIME_SINCE_PING) {
-                   time = null;
-                }
-            }
-            
-            // If the user is not in the active users list, add them
-            if (!(key in activeUsers)) {
-                if (time !== null) {
-                    this.activeUsers[key] = {
-                        timeOfLastPing: time, 
-                        timeout: makeTimeout(key),
-                        active: true,
-                    }   
-                    this._triggerEvent("joined", key);
-                }
-            
-            // If the user is in the active users list, update their time
-            } else {
-                // If the user has left, remove them from the list
-                if (time == null) {
-                    this.activeUsers[key].active = false;
-                    this.activeUsers[key].timeOfLastPing = null;
-                    clearTimeout(this.activeUsers[key].timeout);
-                    this._triggerEvent("left", key, "null");
-                
-                // If the user is still active, update their time
-                } else {
-                    let joined = !this.activeUsers[key].active
-                    
-                    this.activeUsers[key].active = true;
-                    this.activeUsers[key].timeOfLastPing = time;
-                    clearTimeout(this.activeUsers[key].timeout);
-                    this.activeUsers[key].timeout = makeTimeout(key);
+        const onChange = (value, key) => {
+            if (key === myKey) return;
+            const active = Object.keys(value || {}).length > 0;
 
-                    if (joined) {
-                        this._triggerEvent("joined", key, "pingback");
-                    }
-                }
-            }
-        }
+            // Normalize key to host/participant
+            key = key == "host" ? "host" : "participant";
+
+            const wasActive = this.activeUsers[key]?.active ?? false;
+            this.activeUsers[key] = { active };
+            if (active && !wasActive) this._triggerEvent("joined", key, "connect");
+            if (!active && wasActive) this._triggerEvent("left", key, "disconnect");
+        };
+        this.onChildAdded("connections", onChange);
+        this.onChildChanged("connections", onChange);
+        this.onChildRemoved("connections", (_, key) => onChange(null, key));
+    }
     
-        this.onChildChanged("updates", onChange);
-        this.onChildAdded("updates", onChange);
-        this.onChildRemoved("updates", (_, key) => onChange(null, key));
-        
-        // Start the ping loop
-        while (this.hasJoined) {
-            let key = this.isHost ? "host" : FB.getUID();
-            this.set(`updates/${key}`, (new Date().getTime()));
-            await delay(UPDATE_CYCLE_TIME_MS);
-        }
+    get updateKey() {
+        return this.isHost ? "host" : FB.getUID();
     }
 
     isActive(key){

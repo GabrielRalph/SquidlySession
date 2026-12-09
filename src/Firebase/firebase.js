@@ -49,6 +49,9 @@ import {
         orderByValue, 
         orderByChild, 
         limitToFirst, 
+        serverTimestamp,
+        onDisconnect,
+        increment,
         limitToLast } from 'https://www.gstatic.com/firebasejs/12.15.0/firebase-database.js'
 
 import { getFunctions, 
@@ -385,6 +388,7 @@ export {
         onChildAdded,
         onChildRemoved,
         onChildChanged,
+        serverTimestamp,
         onValue,
         query,
         endAt,
@@ -396,5 +400,8 @@ export {
         orderByChild,
         limitToFirst,
         limitToLast,
-        FStore
+        onDisconnect,
+        increment,
+        FStore,
+
 }

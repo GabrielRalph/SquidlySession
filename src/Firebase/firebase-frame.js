@@ -245,6 +245,12 @@ export class FirebaseFrame {
       }
     }
 
+    onDisconnect(path) {
+      if (hasJoined) {
+        return FB.onDisconnect(this.appRef(path));
+      }
+    }
+
     /** Upload file to firebase storage bucket.
      * 
      * @param {File} file the actual file to be uploaded.
