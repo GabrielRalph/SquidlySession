@@ -89,16 +89,22 @@ export class RTCSignaler {
      */
     async restart(){
         const {me, them} = this.#fb;
-        for (const user of [me, them]) {
-            this.#clear(`${user}/descriptions`);
-            this.#clear(`${user}/candidates`);
-        }
+        this.#clear(`${me}/descriptions`);
+        this.#clear(`${me}/candidates`);
 
-        // A write is only acknowledged when online. It is queued otherwise, so
+        const clearAndSignal = async () => {
+            await Promise.all([
+                this.#clearEach(`${them}/descriptions`),
+                this.#clearEach(`${them}/candidates`),
+            ]);
+            await this.#fb.set(`${me}/restart-connection`, Date.now());
+        };
+
+        // The database only responds when online. Writes are queued otherwise, so
         // there is no need to wait for it forever.
         let timeout;
         await Promise.race([
-            this.#fb.set(`${me}/restart-connection`, Date.now()),
+            clearAndSignal(),
             new Promise((resolve) => {
                 timeout = setTimeout(() => {
                     warn("restart signal not acknowledged, continuing");
@@ -169,6 +175,18 @@ export class RTCSignaler {
             }
             this.#clear(`${path}/${id}`);
         }));
+    }
+
+    /** Clears the messages at a path one by one. The database rules only allow the
+     * other peer's messages to be removed individually, not the path as a whole.
+     * Resolves once the writes are queued, it does not wait for them to complete. */
+    async #clearEach(path){
+        try {
+            const messages = await this.#fb.get(path);
+            for (const id in messages) this.#clear(`${path}/${id}`);
+        } catch (e) {
+            warn(`failed to read ${path}`, e);
+        }
     }
 
     #clear(path){
