@@ -2,7 +2,7 @@ import { SvgPlus } from "../../SvgPlus/4.js";
 import { Features } from "../features-interface.js";
 import { ShareContentView, MAX_USER_FILES } from "./share-content-view.js";
 import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
-import { ConnectionManager } from "../../Utilities/WebRTC/webrtc-base.js";
+import { ConnectionManager } from "../../Utilities/WebRTC/webrtc.js";
 import { DiceWidget } from "./Widgets/Dice/dice-widget.js";
 
 /**

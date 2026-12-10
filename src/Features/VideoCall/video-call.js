@@ -1,6 +1,6 @@
 import { addDeviceChangeCallback } from "../../Utilities/device-manager.js";
 import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
-import * as WebRTC from "../../Utilities/WebRTC/webrtc-base.js";
+import * as WebRTC from "../../Utilities/WebRTC/webrtc.js";
 import { getStream, startWebcam } from "../../Utilities/webcam.js";
 import { Features } from "../features-interface.js";
 import { createNoiseSuppressionAdapter } from "./AudioUtils/NoiseSuppress/noise-suppression.js";
@@ -8,44 +8,6 @@ import { setupVoiceDetection } from "./AudioUtils/voice-detector.js";
 import { getHostPresets } from "./presets.js";
 import { VideoPanelWidget, WidgetManager } from "./widgets.js";
 import { relURL } from "../../Utilities/usefull-funcs.js";
-
-function getDefaulIceServers() {
-	return {
-		iceServers: [
-			{ urls: "stun:stun.l.google.com:19302" },
-			{ urls: "stun:stun1.l.google.com:19302" },
-			{ urls: "stun:stun2.l.google.com:19302" },
-			{ urls: "stun:stun3.l.google.com:19302" },
-			{ urls: "stun:stun4.l.google.com:19302" },
-			{ urls: "stun:stun01.sipphone.com" },
-			{ urls: "stun:stun.ekiga.net" },
-			{ urls: "stun:stun.fwdnet.net" },
-			{ urls: "stun:stun.ideasip.com" },
-			{ urls: "stun:stun.iptel.org" },
-			{ urls: "stun:stun.rixtelecom.se" },
-			{ urls: "stun:stun.schlund.de" },
-			{ urls: "stun:stunserver.org" },
-			{ urls: "stun:stun.softjoys.com" },
-			{ urls: "stun:stun.voiparound.com" },
-			{ urls: "stun:stun.voipbuster.com" },
-			{ urls: "stun:stun.voipstunt.com" },
-			{ urls: "stun:stun.voxgratia.org" },
-			{ urls: "stun:stun.xten.com" },
-			{ urls: "stun:stun.xten.com" },
-			{
-				urls: "turn:13.239.38.47:80?transport=udp",
-				credential: "key1",
-				username: "username1",
-			},
-			{
-				urls: "turn:13.239.38.47:80?transport=tcp",
-				credential: "key1",
-				username: "username1",
-			},
-			{ urls: "stun:stun.xten.com" },
-		],
-	};
-}
 
 const MuteIconNames = {
 	video: ["novideo", "video"],
