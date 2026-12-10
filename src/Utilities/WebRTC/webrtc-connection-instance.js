@@ -1,6 +1,7 @@
 import { EventManager } from "./event-manager.js";
 import { RTCSignaler } from "./rtc-signaler.js";
 
+window.show_rtc_base = new URLSearchParams(location.search).has("show_rtc")
 const MAX_LOG_LINES = 500;       // lines kept for each connection
 const MAX_LOGGED_CONNECTIONS = 10;
 
