@@ -605,6 +605,8 @@ class GridIcon extends GridCard {
             this.removeAttribute("label-at-bottom");
         }
 
+        this.highlight = item.highlight || false;
+
         if ("events" in item) {
             this.events = item.events;
         }

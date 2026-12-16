@@ -17,7 +17,6 @@ grid-layout {
     
     display: grid;
     gap: var(--_grid-layout-gap);
-
 }
 
 grid-layout[scale-font] {
@@ -165,6 +164,10 @@ grid-layout[scale-font] {
 
 .grid-icon .symbol bg-img[loaded]::after {
     opacity: 0;
+}
+
+.grid-icon .symbol i-bw {
+    transition: color var(--transition-time) ease;
 }
 
 .grid-icon .symbol:empty {
