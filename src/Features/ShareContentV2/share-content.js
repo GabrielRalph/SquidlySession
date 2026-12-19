@@ -5,6 +5,7 @@ import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
 import { ConnectionManager } from "../../Utilities/WebRTC/webrtc-base.js";
 import {
     RC_DATA_PATH,
+    RC_MOVE_MODES,
     RC_CURSOR_PATH,
     remoteCursorStyle,
     RC_STATE_KEY,
@@ -66,7 +67,7 @@ export default class ShareContent extends Features {
     _rcPublisher = null;
     _rcMoveMode = new URLSearchParams(location.search).get("rcMove") || "limited";
     _changeMoveMode = ({ detail }) => {
-        if (!["limited", "baseline", "off"].includes(detail)) return;
+        if (!RC_MOVE_MODES.includes(detail)) return;
         this._rcMoveMode = detail;
         this._rcPublisher.setMoveMode(detail);
         this._renderCursor();
@@ -347,12 +348,16 @@ export default class ShareContent extends Features {
                 this._rcPublisher = new RemoteControlPublisher((payload) => {
                     this.session.videoCall?.sendData(RC_DATA_PATH, payload);
                 }, this._rcMoveMode);
+                this.contentView.content.streamCanvas.addEventListener("pointerleave", this._cancelSettledMove);
+                window.addEventListener("blur", this._cancelSettledMove);
                 window.addEventListener("rc-move-mode", this._changeMoveMode);
                 console.info("remote-control move mode", this._rcPublisher.moveMode);
             }
         } else {
             this._setKeysArmed(false);
             if (this._rcPublisher) {
+                this.contentView.content.streamCanvas.removeEventListener("pointerleave", this._cancelSettledMove);
+                window.removeEventListener("blur", this._cancelSettledMove);
                 window.removeEventListener("rc-move-mode", this._changeMoveMode);
                 this._rcPublisher.stop();
                 this._rcPublisher = null;
@@ -466,6 +471,8 @@ export default class ShareContent extends Features {
         this._rcAgent.send({ type: "key.releaseAll" });
         this._rcAgent.disconnect(reason);
     }
+
+    _cancelSettledMove = () => this._rcPublisher?.cancelSettle();
 
     _onRemoteInput(detail) {
         const pub = this._rcPublisher;

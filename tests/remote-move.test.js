@@ -76,3 +76,60 @@ test("click, scroll and stop discard unsent hover positions", t => {
     pub.queueMove(point(0.6)); pub.stop(); tick(300);
     assert.deepEqual(sent.map(p => p.nx), [0.1, 0.3, 0.5]);
 });
+
+test("settle sends exactly one final position after 80 ms of inactivity", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { pub, tick, sent } = setup(t, "settle");
+    for (let i = 0; i < 100; i++) {
+        pub.queueMove(point(i / 100));
+        tick(i * 10);
+        t.mock.timers.tick(10);
+    }
+    t.mock.timers.tick(69);
+    assert.equal(sent.length, 0);
+    t.mock.timers.tick(1);
+    assert.deepEqual(sent.map(p => p.nx), [0.99]);
+    t.mock.timers.tick(500);
+    assert.equal(sent.length, 1);
+    pub.queueMove(point(0.6));
+    t.mock.timers.tick(80);
+    assert.deepEqual(sent.map(p => p.nx), [0.99, 0.6]);
+});
+
+test("settle never replays hover after an action, cancellation or mode switch", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { pub, tick, sent } = setup(t, "baseline");
+    pub.queueMove(point(0.1));
+    pub.setMoveMode("settle");
+    for (const interrupt of [
+        () => pub.emitClick(point(0.2), "left"),
+        () => pub.emitScroll(point(0.3), 0, 1),
+        () => pub.cancelSettle(),
+        () => pub.stop(),
+        () => pub.setMoveMode("limited"),
+    ]) {
+        pub.queueMove(point(0.9));
+        t.mock.timers.tick(79);
+        interrupt();
+        tick(100);
+        t.mock.timers.tick(100);
+    }
+    assert.deepEqual(sent.map(p => p.kind), ["click", "scroll"]);
+});
+
+test("settle cancels on press and sends drag positions without waiting", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { pub, tick, sent } = setup(t, "settle");
+    pub.queueMove(point(0.1));
+    pub.pressed = true;
+    pub.queueMove(point(0.2));
+    t.mock.timers.tick(100);
+    pub.emitButton(point(0.2), "down", "left");
+    pub.sentButtonDown = true;
+    pub.queueMove(point(0.4)); tick(10);
+    pub.queueMove(point(0.5)); tick(20);
+    assert.deepEqual(sent.map(p => p.nx), [0.2, 0.4, 0.5]);
+    pub.emitButton(point(0.6), "up", "left");
+    t.mock.timers.tick(100);
+    assert.deepEqual(sent.map(p => p.kind), ["down", "move", "move", "up"]);
+});

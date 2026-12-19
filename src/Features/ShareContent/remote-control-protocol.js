@@ -136,6 +136,9 @@ export function parseStreamPayload(value) {
     return null;
 }
 
+export const RC_MOVE_MODES = ["baseline", "limited", "off", "settle"];
+const SETTLE_MS = 80;
+
 export class RemoteControlPublisher {
     /**
      * @param {(payload: string) => void} send WebRTC RC payload
@@ -154,7 +157,8 @@ export class RemoteControlPublisher {
     }
 
     setMoveMode(mode) {
-        this.moveMode = ["baseline", "off"].includes(mode) ? mode : "limited";
+        this.cancelSettle();
+        this.moveMode = RC_MOVE_MODES.includes(mode) ? mode : "limited";
         this.lastHoverTime = -Infinity;
         if (!this.sentButtonDown) {
             this.pendingMove = null;
@@ -210,10 +214,25 @@ export class RemoteControlPublisher {
         return true;
     }
 
+    cancelSettle() {
+        if (this._settleTimer != null) clearTimeout(this._settleTimer);
+        this._settleTimer = null;
+    }
+
     queueMove(mapped) {
+        this.cancelSettle();
         // A press becomes either a coordinate-bearing click or an explicit drag.
         if (!this.sentButtonDown && (this.pressed || this.moveMode === "off")) {
             this.pendingMove = null;
+            return;
+        }
+        // Keep hover out of the frame queue so a scroll or drag tick cannot flush it early.
+        if (!this.sentButtonDown && this.moveMode === "settle") {
+            const { nx, ny } = mapped;
+            this._settleTimer = setTimeout(() => {
+                this._settleTimer = null;
+                this.send(this.formatMove(nx, ny));
+            }, SETTLE_MS);
             return;
         }
         this.pendingMove = mapped;
@@ -234,6 +253,7 @@ export class RemoteControlPublisher {
     }
 
     emitButton(mapped, action, button) {
+        this.cancelSettle();
         this.pendingMove = null;
         this.lastMovePayload = "";
         this._flushScroll();
@@ -242,6 +262,7 @@ export class RemoteControlPublisher {
     }
 
     emitClick(mapped, button, clicks = 1) {
+        this.cancelSettle();
         this.pendingMove = null;
         this.lastMovePayload = "";
         this._flushScroll();
@@ -250,6 +271,7 @@ export class RemoteControlPublisher {
     }
 
     emitScroll(mapped, dx, dy) {
+        this.cancelSettle();
         if (!this.sentButtonDown) {
             this.pendingMove = null;
             this.lastMovePayload = "";
@@ -275,6 +297,7 @@ export class RemoteControlPublisher {
     }
 
     stop() {
+        this.cancelSettle();
         if (this._raf) cancelAnimationFrame(this._raf);
         this._raf = 0;
         this.pendingMove = null;
