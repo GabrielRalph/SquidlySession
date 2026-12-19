@@ -5,6 +5,8 @@ import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
 import { ConnectionManager } from "../../Utilities/WebRTC/webrtc-base.js";
 import {
     RC_DATA_PATH,
+    RC_CURSOR_PATH,
+    remoteCursorStyle,
     RC_STATE_KEY,
     RemoteControlPublisher,
     parseStreamPayload,
@@ -67,6 +69,7 @@ export default class ShareContent extends Features {
         if (!["limited", "baseline", "off"].includes(detail)) return;
         this._rcMoveMode = detail;
         this._rcPublisher.setMoveMode(detail);
+        this._renderCursor();
         console.info("remote-control move mode", detail);
     };
     _rcState = null;
@@ -331,6 +334,7 @@ export default class ShareContent extends Features {
     _applyRemoteControlState(state, reason = "remote_control_state_changed") {
         if (state?.sharer !== this.contentView.display.streamUser ||
             this.contentView.contentType !== "stream") state = null;
+        if (state?.controlId !== this._rcState?.controlId) this._rcCursor = null;
         this._rcState = state;
         const streaming = this.contentView.contentType === "stream";
         const enabled = !!(state && state.enabled && streaming);
@@ -379,7 +383,9 @@ export default class ShareContent extends Features {
         if (!isController || statusCode !== "ready") {
             this._rcPublisher?.stop();
             this._cancelFrameSample();
+            this._rcCursor = null;
         }
+        this._renderCursor();
         this._setKeysArmed(isController && statusCode === "ready");
         this.contentView.setRemoteControl({
             enabled,
@@ -390,6 +396,12 @@ export default class ShareContent extends Features {
             agentConnected: !!(this._rcAgent && this._rcAgent.connected),
             agentMapped: !!(this._rcAgent && this._rcAgent.bounds),
         });
+    }
+
+    _renderCursor() {
+        // In off mode the remote pointer does not follow local hover.
+        const canvas = this.contentView.content?.streamCanvas;
+        if (canvas) canvas.style.cursor = this._rcPublisher?.moveMode === "off" ? "" : this._rcCursor || "";
     }
 
     _publishRemoteStatus(info) {
@@ -408,6 +420,11 @@ export default class ShareContent extends Features {
         if (!this._rcAgent) {
             this._rcAgent = new RemoteAgentClient({
                 onStatus: (info) => this._publishRemoteStatus(info),
+                onCursor: ({controlId, shape}) => {
+                    if (this._rcState?.sharer !== this.sdata.me || this._currentRemoteStatusCode() !== "ready") return;
+                    if (!remoteCursorStyle({controlId, shape}, this._rcState.controlId)) return;
+                    this.session.videoCall?.sendData(RC_CURSOR_PATH, {controlId, shape});
+                },
                 getSessionInfo: () => {
                     const ua = navigator.userAgent;
                     const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox"
@@ -805,6 +822,13 @@ export default class ShareContent extends Features {
         this.sdata.onValue(`remote-control/${RC_STATUS_KEY}`, (status) => {
             this._rcStatus = status;
             this._renderRemoteControlState();
+        });
+        this.session.videoCall.addEventListener(RC_CURSOR_PATH, ({data}) => {
+            if (!this._rcPublisher || this._currentRemoteStatusCode() !== "ready") return;
+            const style = remoteCursorStyle(data, this._rcState.controlId);
+            if (!style) return;
+            this._rcCursor = style;
+            this._renderCursor();
         });
         this.session.videoCall.addEventListener(RC_DATA_PATH, ({ data }) => {
             this._onRemoteRtc(data);

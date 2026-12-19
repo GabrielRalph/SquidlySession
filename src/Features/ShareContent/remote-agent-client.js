@@ -16,9 +16,10 @@ function parseBounds(data) {
 
 export class RemoteAgentClient {
   /**
-   * @param {{url?: string, getSessionInfo?: () => {meeting?: string, browser?: string, tab?: string}, onStatus?: (info: {connected: boolean, bounds: object|null, error?: string|null}) => void}} [opts]
+   * @param {{url?: string, onCursor?: (data: object) => void, getSessionInfo?: () => {meeting?: string, browser?: string, tab?: string}, onStatus?: (info: {connected: boolean, bounds: object|null, error?: string|null}) => void}} [opts]
    */
   constructor(opts = {}) {
+    this.onCursor = opts.onCursor || null;
     this.getSessionInfo = opts.getSessionInfo || (() => ({}));
     this.url = opts.url || DEFAULT_AGENT_URL;
     this.onStatus = opts.onStatus || null;
@@ -356,6 +357,13 @@ export class RemoteAgentClient {
       return;
     }
     if (!data) return;
+    if (data.type === "cursor.shape") {
+      if (this.statusCode === "ready" && this.bounds && this._surfaceId != null &&
+          data.surfaceId === this._surfaceId && data.controlId === this.getSessionInfo().controlId) {
+        this.onCursor?.(data);
+      }
+      return;
+    }
     if (data.type === "screen.info") {
       this._finishOperation("screen.info");
       this._windowResume = data.windowResume === true;

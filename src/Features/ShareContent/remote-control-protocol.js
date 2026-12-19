@@ -2,6 +2,17 @@
 export const RC_STATE_KEY = "state";
 /** videoCall.sendData path for all remote-control input. */
 export const RC_DATA_PATH = "RC";
+export const RC_CURSOR_PATH = "RC.cursor";
+
+export function remoteCursorStyle(data, controlId) {
+    if (!controlId || data?.controlId !== controlId) return null;
+    switch (data.shape) {
+        case "arrow": return "default";
+        case "pointer": return "pointer";
+        case "text": return "text";
+        default: return null;
+    }
+}
 
 export const CLICK_SLOP_NORM = 0.04;
 
