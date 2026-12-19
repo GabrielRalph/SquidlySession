@@ -129,7 +129,7 @@ export class RemoteControlPublisher {
     /**
      * @param {(payload: string) => void} send WebRTC RC payload
      */
-    constructor(send) {
+    constructor(send, mode = "limited") {
         this.send = send;
         this.moveSeq = 0;
         this.eventSeq = 0;
@@ -139,6 +139,16 @@ export class RemoteControlPublisher {
         this.pendingMove = null;
         this.pendingScroll = null;
         this._raf = 0;
+        this.setMoveMode(mode);
+    }
+
+    setMoveMode(mode) {
+        this.moveMode = ["baseline", "off"].includes(mode) ? mode : "limited";
+        this.lastHoverTime = -Infinity;
+        if (!this.sentButtonDown) {
+            this.pendingMove = null;
+            this.lastMovePayload = "";
+        }
     }
 
     nextEventSeq() {
@@ -168,7 +178,7 @@ export class RemoteControlPublisher {
 
     _ensureTick() {
         if (!this._raf) {
-            this._raf = requestAnimationFrame(() => this._tick());
+            this._raf = requestAnimationFrame(time => this._tick(time));
         }
     }
 
@@ -190,19 +200,26 @@ export class RemoteControlPublisher {
     }
 
     queueMove(mapped) {
+        // A press becomes either a coordinate-bearing click or an explicit drag.
+        if (!this.sentButtonDown && (this.pressed || this.moveMode === "off")) {
+            this.pendingMove = null;
+            return;
+        }
         this.pendingMove = mapped;
         this._ensureTick();
     }
 
-    _tick() {
+    _tick(time) {
         this._raf = 0;
-        if (this.pendingMove && this.emitMove(this.pendingMove)) {
+        const limited = !this.sentButtonDown && this.moveMode === "limited";
+        // Keep one trailing sample even when the pointer stops between ticks.
+        if (this.pendingMove && (!limited || time - this.lastHoverTime >= 1000 / 15)) {
+            const mapped = this.pendingMove;
             this.pendingMove = null;
+            if (this.emitMove(mapped) && limited) this.lastHoverTime = time;
         }
         this._flushScroll();
-        if (this.pendingMove) {
-            this._raf = requestAnimationFrame(() => this._tick());
-        }
+        if (this.pendingMove) this._ensureTick();
     }
 
     emitButton(mapped, action, button) {
@@ -222,6 +239,10 @@ export class RemoteControlPublisher {
     }
 
     emitScroll(mapped, dx, dy) {
+        if (!this.sentButtonDown) {
+            this.pendingMove = null;
+            this.lastMovePayload = "";
+        }
         if (!this.pendingScroll) {
             this.pendingScroll = { mapped, dx: 0, dy: 0 };
         } else {
@@ -249,6 +270,8 @@ export class RemoteControlPublisher {
         this.pendingScroll = null;
         this.pressed = false;
         this.sentButtonDown = false;
+        this.lastMovePayload = "";
+        this.lastHoverTime = -Infinity;
     }
 }
 

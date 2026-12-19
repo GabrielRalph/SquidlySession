@@ -62,6 +62,13 @@ export default class ShareContent extends Features {
     _isSharing = false;
     _displaySurface = null;
     _rcPublisher = null;
+    _rcMoveMode = new URLSearchParams(location.search).get("rcMove") || "limited";
+    _changeMoveMode = ({ detail }) => {
+        if (!["limited", "baseline", "off"].includes(detail)) return;
+        this._rcMoveMode = detail;
+        this._rcPublisher.setMoveMode(detail);
+        console.info("remote-control move mode", detail);
+    };
     _rcState = null;
     _rcStatus = null;
     _rcPublishedStatus = null;
@@ -335,11 +342,14 @@ export default class ShareContent extends Features {
             if (!this._rcPublisher) {
                 this._rcPublisher = new RemoteControlPublisher((payload) => {
                     this.session.videoCall?.sendData(RC_DATA_PATH, payload);
-                });
+                }, this._rcMoveMode);
+                window.addEventListener("rc-move-mode", this._changeMoveMode);
+                console.info("remote-control move mode", this._rcPublisher.moveMode);
             }
         } else {
             this._setKeysArmed(false);
             if (this._rcPublisher) {
+                window.removeEventListener("rc-move-mode", this._changeMoveMode);
                 this._rcPublisher.stop();
                 this._rcPublisher = null;
             }
@@ -366,7 +376,10 @@ export default class ShareContent extends Features {
         const isController = enabled && state.controller === this.sdata.me;
         const isReceiver = enabled && state.sharer === this.sdata.me;
         const statusCode = this._currentRemoteStatusCode();
-        if (isController && statusCode !== "ready") this._rcPublisher?.stop();
+        if (!isController || statusCode !== "ready") {
+            this._rcPublisher?.stop();
+            this._cancelFrameSample();
+        }
         this._setKeysArmed(isController && statusCode === "ready");
         this.contentView.setRemoteControl({
             enabled,
@@ -448,11 +461,11 @@ export default class ShareContent extends Features {
             return;
         }
         if (type === "pointermove") {
-            pub.queueMove(detail);
             if (pub.pressed && !pub.sentButtonDown && detail.drag) {
                 pub.emitButton(detail.start, "down", detail.button);
                 pub.sentButtonDown = true;
             }
+            pub.queueMove(detail);
             return;
         }
         if (type === "pointerup") {
@@ -462,6 +475,7 @@ export default class ShareContent extends Features {
                 pub.emitButton(detail, "up", detail.button);
             } else {
                 pub.emitClick(detail, detail.button, detail.clicks);
+                this._sampleRemoteFrame(pub.moveMode);
             }
             pub.sentButtonDown = false;
             return;
@@ -469,6 +483,29 @@ export default class ShareContent extends Features {
         if (type === "scroll") {
             pub.emitScroll(detail, detail.dx, detail.dy);
         }
+    }
+
+    _cancelFrameSample() {
+        if (!this._frameSample) return;
+        const { video, id } = this._frameSample;
+        video.cancelVideoFrameCallback(id);
+        this._frameSample = null;
+    }
+
+    _sampleRemoteFrame(mode) {
+        // The next frame can predate the click. Measure video age, not action latency.
+        const video = this.contentView.content?.video;
+        if (!video?.requestVideoFrameCallback) return;
+        this._cancelFrameSample();
+        const id = video.requestVideoFrameCallback((now, frame) => {
+            this._frameSample = null;
+            console.info("remote-control video sample", {
+                mode,
+                captureToCallbackMs: Number.isFinite(frame.captureTime) ? Math.round(now - frame.captureTime) : null,
+                receiveToCallbackMs: Number.isFinite(frame.receiveTime) ? Math.round(now - frame.receiveTime) : null,
+            });
+        });
+        this._frameSample = { video, id };
     }
 
     _setKeysArmed(on) {
