@@ -245,6 +245,12 @@ export class FirebaseFrame {
       }
     }
 
+    onDisconnect(path) {
+      if (hasJoined) {
+        return FB.onDisconnect(this.appRef(path));
+      }
+    }
+
     /** Upload file to firebase storage bucket.
      * 
      * @param {File} file the actual file to be uploaded.
@@ -257,6 +263,11 @@ export class FirebaseFrame {
     */
     async uploadFile(file, path, statusCallback, metadata, getURL = true) {
       return await FB.uploadFileToCloud(file, this.getStoragePath(path), statusCallback, metadata, getURL);
+    }
+
+    /** Delete file from storage by path */
+    async deleteFile(path) {
+      return await FB.deleteFile(this.getStoragePath(path));
     }
   
     /** Ends all listeners and removes the app database */

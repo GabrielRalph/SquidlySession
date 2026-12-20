@@ -111,6 +111,13 @@ content-frame .image {
     user-select: none;
 }
 
+/* hidden until the shared image has loaded (see ContentFrame.loadImage),
+   so the previously shared image doesn't flash while the new one loads.
+   visibility keeps its layout box, so the whiteboard link stays valid */
+content-frame .image:not([image-loaded]) {
+    visibility: hidden;
+}
+
 content-frame .blank {
     width: 100%;
     height: 100%;
@@ -155,6 +162,15 @@ file-loader[progress] .icon path {
     row-gap: calc(var(--space) * 2);
     column-gap: var(--space);
     pointer-events: none;
+}
+
+/* the host locked the participant's buttons. pointer-events: none also hides
+   the buttons from dwell / switch clicks (see AccessButton.isVisible) */
+.sc-tools[locked] > * {
+    opacity: 0.4;
+}
+.sc-tools[locked] * {
+    pointer-events: none !important;
 }
 
 .dynamic-options {
@@ -287,7 +303,7 @@ i-bw[i = "text"] {
 
 
 
-.grid-icon.time-input input[type=number] {
+.grid-icon.time-input input {
     height: 100%;
     width: 1.15em;
     font-size: min(calc( var(--width) / 3), calc(var(--height) / 1.5));
@@ -321,8 +337,12 @@ i-bw[i = "text"] {
 }
 
 .grid-icon[hint]::after {
-     --__r: var(--hint-rows, 1);
+    --__r: var(--hint-rows, 1);
     --__c: var(--hint-cols, 4);
+
+    --hint-delay: 0.5s;
+    --hint-trans-speed: 0.5s;
+
     content: attr(hint);
     position: absolute;
     top: 0;
@@ -332,7 +352,6 @@ i-bw[i = "text"] {
     transform: translate(0, calc(100% + var(--space) * 2));
     background: #d1cdc8b8;
     border-radius: var(--border-radius);
-    /* border: var(--_grid-icon-border) solid #8e8883; */
     padding: 0.5em;
     box-sizing: border-box;
     color: black;
@@ -340,7 +359,7 @@ i-bw[i = "text"] {
     z-index: 1000;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.5s ease;
+    transition: opacity var(--hint-trans-speed) ease;
 
     display: flex;
     align-items: center;
@@ -361,31 +380,12 @@ i-bw[i = "text"] {
 }
 
 
-
 .grid-icon[hint]:hover::after {
     opacity: 1;
-    transition: opacity 0.5s ease 1s;  
-    pointer-events: all;
-}
-
-
-.grid-icon[hint]:hover::before {
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    position: absolute;
-    transform: translate(0, 50%);
-    content: '';
-    z-index: 999;
+    transition: opacity var(--hint-trans-speed) ease var(--hint-delay);
     pointer-events: none;
-    animation: fadeIn 0.5s ease forwards;
-    animation-delay: 1s;
 }
-.grid-icon[hint][hint-position="left"]:hover::before {
-    left: 0;
-    transform: translate(-50%, 0);
-}
+
 
 @keyframes fadeIn {
     from { pointer-events: none; }
@@ -427,4 +427,38 @@ share-content-view[remote-control-controller] content-frame canvas {
 }
 .remote-control-notice[hidden] {
     display: none;
+}
+
+.grid-icon[color-theme="file-icon"] {
+    --main: hsl(32.69deg 90.6% 86.88%);
+    --tab: hsl(32.46deg 91.04% 86.86%);
+    --text: black;
+    --main-hover: hsl(32.46deg 100% 70.14%);
+    --tab-hover: hsl(32.51deg 100% 60.2%);
+    --main-active: hsl(32.46deg 100% 60.02%);
+    --tab-active: hsl(32.46deg 100% 60.02%);
+    --outline: hsl(32.46deg 100% 45.05%);
+    --icon-color: hsl(32.2deg 82.74% 11.94%);
+    --icon-color-hover: hsl(0deg 0% 0%);
+}
+.grid-icon[color-theme="file-icon"] .content {
+    flex-direction: row !important;
+    padding: var(--_cpad-side);
+}
+
+.grid-icon[color-theme="file-icon"] .symbol {
+    --content-height: calc(var(--height) - 2 * var(--_cpad-side));
+    --req-sym-width: calc(var(--content-height) * var(--symbol-aspect-ratio, 1));
+    --req-sym-max-width: calc(0.5 * var(--width) - var(--_cpad-side));
+    --w: min(var(--req-sym-max-width), var(--req-sym-width));
+    width: var(--w);
+    min-width: var(--w);
+}
+.grid-icon[color-theme="file-icon"] .display-value {
+    width: 100%;
+    text-align: left;
+}
+
+.grid-icon[color-theme="file-icon"]:has(i-bw[i="pdf-file"]) {
+    --symbol-aspect-ratio: 0.75;
 }

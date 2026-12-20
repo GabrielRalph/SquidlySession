@@ -305,6 +305,10 @@ class AACBoardSetViewer extends GridLayout {
                 "close": (e) => {
                     e.waitFor(this.closeYouTube())
                     this.#onStateChange(e, "videoPlayer")
+                },
+                // play / pause, skip / rewind, mute / unmute
+                "video-change": (e) => {
+                    this.#onStateChange(e, "videoState")
                 }
             }
         });
@@ -709,8 +713,9 @@ class AACBoardSetViewer extends GridLayout {
             text: this.#textArea.value,
             history: [...this.#history],
             holdBoard: this.#holdBoard,
-            caretPosition: this.#textArea.caretPosition || 0,
-            videoPlayer: this.#openYouTubeLink
+            caretPosition: this.#textArea.caret || 0,
+            videoPlayer: this.#openYouTubeLink,
+            videoState: this.youtubePlayer.state
         }
     }
     set state(state) {
@@ -727,11 +732,16 @@ class AACBoardSetViewer extends GridLayout {
         if (state.holdBoard !== undefined) {
             this.#holdBoard = state.holdBoard;
         }
-        if (state.caretPosition !== undefined) {
-            this.#textArea.caretPosition = state.caretPosition;
+        // must be set after the text, as setting the text moves the caret to the end
+        if (typeof state.caretPosition === "number") {
+            const length = this.#textArea.value.length;
+            this.#textArea.caret = Math.max(0, Math.min(length, state.caretPosition));
         }
         if (state.videoPlayer) {
+            // opens (and loads) the video first so the video state,
+            // which is ignored if it is for another video, can be applied
             this.openYouTube(state.videoPlayer);
+            if (state.videoState) this.youtubePlayer.state = state.videoState;
         } else {
             this.closeYouTube();
         }

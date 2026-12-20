@@ -1,6 +1,6 @@
 import { addDeviceChangeCallback } from "../../Utilities/device-manager.js";
 import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
-import * as WebRTC from "../../Utilities/WebRTC/webrtc-base.js";
+import * as WebRTC from "../../Utilities/WebRTC/webrtc.js";
 import { getStream, startWebcam } from "../../Utilities/webcam.js";
 import { Features } from "../features-interface.js";
 import { createNoiseSuppressionAdapter } from "./AudioUtils/NoiseSuppress/noise-suppression.js";
@@ -8,44 +8,6 @@ import { setupVoiceDetection } from "./AudioUtils/voice-detector.js";
 import { getHostPresets } from "./presets.js";
 import { VideoPanelWidget, WidgetManager } from "./widgets.js";
 import { relURL } from "../../Utilities/usefull-funcs.js";
-
-function getDefaulIceServers() {
-	return {
-		iceServers: [
-			{ urls: "stun:stun.l.google.com:19302" },
-			{ urls: "stun:stun1.l.google.com:19302" },
-			{ urls: "stun:stun2.l.google.com:19302" },
-			{ urls: "stun:stun3.l.google.com:19302" },
-			{ urls: "stun:stun4.l.google.com:19302" },
-			{ urls: "stun:stun01.sipphone.com" },
-			{ urls: "stun:stun.ekiga.net" },
-			{ urls: "stun:stun.fwdnet.net" },
-			{ urls: "stun:stun.ideasip.com" },
-			{ urls: "stun:stun.iptel.org" },
-			{ urls: "stun:stun.rixtelecom.se" },
-			{ urls: "stun:stun.schlund.de" },
-			{ urls: "stun:stunserver.org" },
-			{ urls: "stun:stun.softjoys.com" },
-			{ urls: "stun:stun.voiparound.com" },
-			{ urls: "stun:stun.voipbuster.com" },
-			{ urls: "stun:stun.voipstunt.com" },
-			{ urls: "stun:stun.voxgratia.org" },
-			{ urls: "stun:stun.xten.com" },
-			{ urls: "stun:stun.xten.com" },
-			{
-				urls: "turn:13.239.38.47:80?transport=udp",
-				credential: "key1",
-				username: "username1",
-			},
-			{
-				urls: "turn:13.239.38.47:80?transport=tcp",
-				credential: "key1",
-				username: "username1",
-			},
-			{ urls: "stun:stun.xten.com" },
-		],
-	};
-}
 
 const MuteIconNames = {
 	video: ["novideo", "video"],
@@ -143,6 +105,8 @@ export default class VideoCall extends Features {
 				await pipWidget.reloadStyles({window: pipWin});
 				
 				pipWin.addEventListener("pagehide", () => {
+					// already cleaned up by closePictureInPicture
+					if (this._pictureInPicture !== pipWin) return;
 					this._pictureInPicture = null;
 					this.WM.remove("pip")
 					console.log("Picture-in-picture closed");
@@ -165,6 +129,45 @@ export default class VideoCall extends Features {
 
 	get pictureInPicture() {
 		return !!this._pictureInPicture;
+	}
+
+	/**
+	 * Opens the video call in picture in picture when the user leaves the
+	 * session tab and closes it again when they return.
+	 *
+	 * requestWindow needs a user gesture, so it can't be opened from a
+	 * visibilitychange / blur listener. Instead the browser calls the media
+	 * session "enterpictureinpicture" handler itself when the tab is hidden
+	 * (automatic picture in picture for pages using the camera/microphone).
+	 */
+	_setupAutoPictureInPicture() {
+		if (!("documentPictureInPicture" in window) || !("mediaSession" in navigator)) return;
+
+		const closeOnReturn = () => {
+			if (document.visibilityState === "visible" && document.hasFocus()) 
+			this.closePictureInPicture();
+		};
+		try {
+			navigator.mediaSession.setActionHandler("enterpictureinpicture", async () => {
+				if (this._pictureInPicture || this._openingPIP) return;
+				this._openingPIP = true;
+				try {
+					await this.createPictureInPicture();
+				} catch (err) {
+					console.warn(`picture in picture failed: ${err.name}: ${err.message}`);
+				}
+				this._openingPIP = false;
+
+				// the user came back while the window was opening
+				closeOnReturn()
+			});
+		} catch (err) {
+			// the browser does not support automatic picture in picture
+			console.warn("automatic picture in picture is not supported");
+			return;
+		}
+		document.addEventListener("visibilitychange", closeOnReturn);
+		window.addEventListener("focus", closeOnReturn);
 	}
 
 
@@ -460,6 +463,9 @@ export default class VideoCall extends Features {
 			});
 
 			this.WM.setVisibility(this.sdata.me, true);
+
+			// show the call in picture in picture while the user is away from the tab
+			this._setupAutoPictureInPicture();
 		} else {
 			this.throwInitialisationError(
 				"Could not start webcam. Please check your camera permissions.",
