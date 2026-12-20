@@ -57,16 +57,14 @@ let hostPresets = null;
 
 
 export function chooseProfile(profileID) {
+    profileID = profileID || "default";
     if (ParticipantSettings && ParticipantSettings.profileID !== profileID) {
         ParticipantSettings.dispose();
         ParticipantSettings = null;
     }
 
     if (ParticipantSettings == null) {
-        let participantSettings = `users/${HostUID}/settings/default`
-        if (profileID) {
-            participantSettings = `users/${HostUID}/settings/profiles/${profileID}`
-        } 
+        let participantSettings = `users/${HostUID}/settings/profiles/${profileID}`
 
         ParticipantSettings = new SettingsFrame(new FirebaseFrame(participantSettings), ParticipantSettingOptions);
         ParticipantSettings.addChangeListener((path,value) => {

@@ -21,6 +21,105 @@ class GL extends GridLayout {
     }
 }
 
+
+
+/** The most files a user can keep in their file list, uploading another
+ *  replaces the oldest. */
+export const MAX_USER_FILES = 7;
+
+/**
+ * @typedef {Object} UserFile a file the user uploaded (see ShareContent)
+ * @property {string} id    database key
+ * @property {string} name  original file name
+ * @property {"pdf"|"image"} type
+ * @property {string} url   download url
+ * @property {string} path  storage path, relative to the feature's frame
+ * @property {number} size  bytes
+ * @property {number} time  upload time (ms)
+ */
+
+/**
+ * The list of files the local user has uploaded, shown in place of the
+ * widgets. It is local to each user (not synced), every user only sees
+ * their own files.
+ *
+ * Events:
+ *   "add"     AccessEvent, the add button was clicked (choose a new file)
+ *   "select"  AccessEvent, a file was clicked, event.file is the UserFile
+ */
+class UserFileList extends GL {
+    /** @type {UserFile[]} */
+    #files = [];
+    #sharedURL = null;
+
+    constructor() {
+        super(MAX_USER_FILES, 8);
+        this.class = "dynamic-options";
+
+        this.addGridIcon({
+            colorTheme: "action",
+            symbol: "add",
+            events: {
+                "access-click": (e) => this.dispatchEvent(new AccessEvent("add", e))
+            },
+            props: {hint: HINT_TEXT.AddFile}
+        }, 0, 0);
+
+        /** @type {GridIcon[]} */
+        this.fileIcons = [];
+        for (let i = 0; i < MAX_USER_FILES; i++) {
+            const icon = this.addGridIcon({
+                symbol: "pdf-file",
+                colorTheme: "file-icon",
+                hidden: true,
+                events: {
+                    "access-click": (e) => {
+                        const file = this.#files[i];
+                        if (!file) return;
+                        const event = new AccessEvent("select", e);
+                        event.file = file;
+                        this.dispatchEvent(event);
+                    }
+                },
+            }, i, [1, 4]);
+            this.fileIcons.push(icon);
+        }
+    }
+
+    /** The user's files, newest first (at most MAX_USER_FILES are shown).
+     * @param {UserFile[]} files */
+    set files(files) {
+        this.#files = Array.isArray(files) ? files.slice(0, MAX_USER_FILES) : [];
+        this.fileIcons.forEach((icon, i) => {
+            const file = this.#files[i];
+            // toggle the attribute directly, see ShareContentTools.updatePageIcons
+            icon.toggleAttribute("i-hidden", !file);
+            if (file) {
+                icon.symbol = file.type === "pdf" ? "pdf-file" : file.url;
+                icon.displayValue = file.name;
+            }
+        });
+        this.#highlightShared();
+    }
+    get files() {
+        return this.#files;
+    }
+
+    /** The url of the shared content, its file is highlighted.
+     * @param {?string} url */
+    set sharedURL(url) {
+        this.#sharedURL = url ?? null;
+        this.#highlightShared();
+    }
+
+    #highlightShared() {
+        this.fileIcons.forEach((icon, i) => {
+            icon.highlight = this.#sharedURL !== null && this.#files[i]?.url === this.#sharedURL;
+        });
+    }
+}
+
+
 /**
  * The widgets (e.g. the timer) shown beside the share tools. Only one widget
  * is displayed at a time. Each widget has a `state` getter / setter and
@@ -140,6 +239,10 @@ class ShareContentTools extends SvgPlus {
 
         const wbt = new WhiteBoardTools(GL);
         this.shareWidgets = new ShareWidgets();
+        /** the local user's uploaded files, shown on top of the widgets */
+        this.fileList = new UserFileList();
+        this._fileListOpen = false;
+
         wbt.connect(whiteboard);
         this.whiteboardTools = wbt;
         this.whiteboard = whiteboard;
@@ -192,7 +295,7 @@ class ShareContentTools extends SvgPlus {
                 symbol: "timer",
                 colorTheme: "action",
                 events: {
-                    "access-click": (e) => this.shareWidgets.toggleWidget("timer")
+                    "access-click": (e) => this.#toggleWidget("timer")
                 },
                 props: {hint: HINT_TEXT.Timer}
             },
@@ -200,7 +303,7 @@ class ShareContentTools extends SvgPlus {
                 symbol: "dice_icon",
                 colorTheme: "action",
                 events: {
-                    "access-click": (e) => this.shareWidgets.toggleWidget("dice")
+                    "access-click": (e) => this.#toggleWidget("dice")
                 },
                 props: {hint: HINT_TEXT.DiceRoller}
             },
@@ -221,6 +324,17 @@ class ShareContentTools extends SvgPlus {
                 }
             },
         ])
+        // locks the participant's buttons, only shown to the host (see canLock)
+        this.lockIcon = shareTools.addGridIcon({
+            symbol: "unlocked",
+            colorTheme: "action",
+            events: {
+                "access-click": (e) => dispatch("lock", e)
+            },
+            props: {hint: HINT_TEXT.Lock, "hint-position": "bottom-left"}
+        }, 0, 7);
+        this.canLock = false;
+
         this.shareTools = shareTools;
         this.shareWidgets.setIcon("timer", timer);
         this.shareWidgets.setIcon("dice", dice)
@@ -235,6 +349,38 @@ class ShareContentTools extends SvgPlus {
         this.annotating = false;
     }
 
+    /** Toggles a widget, closing the file list so it isn't covered. */
+    #toggleWidget(name) {
+        this.fileListOpen = false;
+        this.shareWidgets.toggleWidget(name);
+    }
+
+    /** True while the file list is shown on top of the widgets. The list
+     *  is local, opening it doesn't change the widgets shared with the
+     *  other user, they stay shown underneath it.
+     * @param {boolean} value */
+    set fileListOpen(value) {
+        value = !!value;
+        this._fileListOpen = value;
+        this.fileIcon.highlight = value;
+        if (!this.annotating) this.#showOptions();
+    }
+    get fileListOpen() {
+        return this._fileListOpen;
+    }
+
+    /** Shows the widgets beside the share tools, with the file list on top
+     *  of them when it is open (both share the same grid cell, the later
+     *  child is drawn above). */
+    #showOptions() {
+        this.appendChild(this.shareWidgets);
+        if (this._fileListOpen) {
+            this.appendChild(this.fileList);
+        } else {
+            this.fileList.remove();
+        }
+    }
+
     /** Shows the page arrows only for a loaded pdf with more than one page,
      *  disabling the back arrow on the first page and the next arrow on the
      *  last page. */
@@ -247,6 +393,37 @@ class ShareContentTools extends SvgPlus {
         for (const icon of this.pageIcons) icon.toggleAttribute("i-hidden", total <= 1);
         prev.disabled = display.page <= 1;
         next.disabled = display.page >= total;
+    }
+
+    /** Shows the lock button (for the host only).
+     * @param {boolean} value */
+    set canLock(value) {
+        this._canLock = !!value;
+        // toggle the attribute directly, see updatePageIcons
+        this.lockIcon.toggleAttribute("i-hidden", !this._canLock);
+    }
+    get canLock() {
+        return this._canLock;
+    }
+
+    /** True when the participant's buttons are locked by the host. The
+     *  host's lock button is highlighted, while for the participant every
+     *  button is disabled, the annotation tools are closed and the content
+     *  can't be panned or zoomed.
+     * @param {boolean} value */
+    set locked(value) {
+        value = !!value;
+        this._locked = value;
+        this.lockIcon.highlight = value;
+        this.lockIcon.symbol = value ? "locked" : "unlocked";
+        const disable = value && !this.canLock;
+        if (disable && this.annotating) this.annotating = false;
+        this.toggleAttribute("locked", disable);
+        // the participant can't pan / zoom either, they follow the host's view
+        this.whiteboard.isViewLocked = disable;
+    }
+    get locked() {
+        return this._locked ?? false;
     }
 
     /** The type of the shared content. The screen / file icons show a stop
@@ -276,6 +453,7 @@ class ShareContentTools extends SvgPlus {
             this.shareWidgets.remove()
             this.modeIcon.symbol = "share-doc"
             this.modeIcon.props = {hint: HINT_TEXT.BackToSharing}
+            this.fileList.remove()
             wbt.selectTool("pen")
         } else {
             // close menus and stop drawing
@@ -284,7 +462,7 @@ class ShareContentTools extends SvgPlus {
             wbt.options.remove()
             wbt.tools.remove()
             this.appendChild(this.shareTools)
-            this.appendChild(this.shareWidgets)
+            this.#showOptions()
             this.modeIcon.symbol = "pen";
             this.modeIcon.props = {hint: HINT_TEXT.Annotate};
         }
@@ -302,7 +480,10 @@ class ShareContentTools extends SvgPlus {
  * board's background: panning and zooming the board moves both together.
  *
  * Events (dispatched on .root):
- *   "close", "screen", "clear", "file"  AccessEvents from the tool buttons
+ *   "close", "screen", "clear", "file", "lock"  AccessEvents from the tool buttons
+ *   "add-file"         AccessEvent, the file list's add button was clicked
+ *   "select-file"      AccessEvent, a file in the file list was clicked,
+ *                      event.file is the UserFile
  *   "page"             the user changed the pdf page (see .page)
  *   "viewchange"       the user panned/zoomed, event.view (see .view)
  *   "areasize"         the content area was resized, event.size {x, y} (px)
@@ -396,6 +577,15 @@ export class ShareContentView extends OccupiableWindow {
         /** @type {ShareWidgets} */
         this.widgets = this.tools.shareWidgets;
 
+        /** @type {UserFileList} */
+        this.fileList = this.tools.fileList;
+        this.fileList.addEventListener("add", (e) => dispatch("add-file", e));
+        this.fileList.addEventListener("select", (e) => {
+            const event = new AccessEvent("select-file", e);
+            event.file = e.file;
+            this.root.dispatchEvent(event);
+        });
+
         this.root.styles = {
             "--border-radius": BORDER_RADIUS + "px",
             "--grid-layout-gap": SPACE + "px",
@@ -459,6 +649,10 @@ export class ShareContentView extends OccupiableWindow {
             this.remoteControlNoticeDetail.textContent = copy.detail;
         }
     }
+    /** True while the file list is shown on top of the widgets.
+     * @param {boolean} value */
+    set fileListOpen(value) { this.tools.fileListOpen = value; }
+    get fileListOpen() { return this.tools.fileListOpen; }
 
     /** @param {?MediaStream} stream @param {string} user */
     setStream(stream, user) {
@@ -470,6 +664,7 @@ export class ShareContentView extends OccupiableWindow {
         this.root.setAttribute("display-type", contentInfo?.type || "none");
         this.contentType = contentInfo?.type ?? null;
         this.tools.contentType = this.contentType;
+        this.fileList.sharedURL = ["pdf", "image"].includes(this.contentType) ? contentInfo.url : null;
         await this.display.updateContentInfo(contentInfo);
     }
 

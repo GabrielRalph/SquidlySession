@@ -1,8 +1,7 @@
 import { SvgPlus } from "../../SvgPlus/4.js";
 import { Features } from "../features-interface.js";
-import { ShareContentView } from "./share-content-view.js";
+import { ShareContentView, MAX_USER_FILES } from "./share-content-view.js";
 import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
-import { ConnectionManager } from "../../Utilities/WebRTC/webrtc-base.js";
 import {
     RC_DATA_PATH,
     RC_STATE_KEY,
@@ -13,10 +12,12 @@ import {
 } from "../ShareContent/remote-control-protocol.js";
 import { RemoteAgentClient } from "../ShareContent/remote-agent-client.js";
 import { RC_STATUS_KEY } from "../ShareContent/remote-control-status.js";
+import { ConnectionManager } from "../../Utilities/WebRTC/webrtc.js";
 import { DiceWidget } from "./Widgets/Dice/dice-widget.js";
 
 /**
  * @typedef {import("./content-display.js").ContentInfo} ContentInfo
+ * @typedef {import("./share-content-view.js").UserFile} UserFile
  */
 
 /**
@@ -38,6 +39,18 @@ function createSilentAudioTrack() {
     return track;
 }
 
+/**
+ * @param {?Object<string, UserFile>} files the files in the database by id
+ * @return {UserFile[]} the valid files, newest first
+ */
+function toFileList(files) {
+    if (typeof files !== "object" || files === null) return [];
+    return Object.entries(files)
+        .filter(([, f]) => typeof f === "object" && f !== null && typeof f.url === "string")
+        .map(([id, f]) => ({...f, id}))
+        .sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+}
+
 /** @param {?MediaStream} stream */
 function clearEndedEvents(stream) {
     if (stream instanceof MediaStream) {
@@ -57,6 +70,10 @@ function clearEndedEvents(stream) {
  *   view-size/{user}   {{x, y}} the size of each user's content area (px)
  *   widgets            {{widget, widgetStates}} the displayed widget and the
  *                      state of every widget (see ShareWidgets)
+ *   locked             {boolean} the host disabled the participant's buttons
+ *   files/{user}/{id}  {UserFile} the files each user uploaded (at most
+ *                      MAX_USER_FILES, uploading another replaces the
+ *                      oldest). Stored at content/{user}/{id}.
  */
 export default class ShareContent extends Features {
     _isSharing = false;
@@ -70,6 +87,10 @@ export default class ShareContent extends Features {
     _rcAgent = null;
     _rcInjectCount = 0;
 
+
+    /** The local user's uploaded files, newest first.
+     * @type {UserFile[]} */
+    _files = [];
 
     constructor(session, sdata){
         super(session, sdata)
@@ -87,8 +108,17 @@ export default class ShareContent extends Features {
             screen: (e) => e.waitFor(this.contentView.contentType === "stream" ?
                 this.clearContent() : this.shareScreen()),
             clear: (e) => e.waitFor(this.clearContent()),
-            file: (e) => e.waitFor(["pdf", "image"].includes(this.contentView.contentType) ?
-                this.clearContent() : this.shareFile()),
+            // the file button stops a shared file, otherwise it opens the
+            // file list, or the file picker straight away if the list is empty
+            file: (e) => e.waitFor(this.onFileButton()),
+            "add-file": (e) => e.waitFor(this.shareFile()),
+            "select-file": (e) => e.waitFor(this.shareUserFile(e.file)),
+            // only the host can lock / unlock the participant's buttons
+            lock: (e) => {
+                if (this.sdata.me === "host") {
+                    e.waitFor(this.sdata.set("locked", !this.contentView.tools.locked));
+                }
+            },
         }
         this.session.toolBar.addMenuItems("share", [
             {
@@ -100,8 +130,12 @@ export default class ShareContent extends Features {
                 name: "file",
                 index: 90,
                 onSelect: e => {
-                    if (e.clickMode === "click")
-                        e.waitFor(this.shareFile())
+                    if (this._files.length > 0) {
+                        this.contentView.fileListOpen = true;
+                        e.waitFor(this.session.openWindow("shareContent"));
+                    } else if (e.clickMode === "click") {
+                        e.waitFor(this.shareFile());
+                    }
                 }
             },
             {
@@ -113,31 +147,96 @@ export default class ShareContent extends Features {
     }
 
     /**
-     * Uploads a file to storage and sets the content info in the database
+     * Uploads a file to storage, adds it to the user's file list (replacing
+     * the oldest file once there are MAX_USER_FILES) and shares it.
      * @param {File} file The file to upload
      * @return {Promise<void>}
      */
     async uploadFile(file) {
+        const me = this.sdata.me;
+
         // Bring up the file loader
         this.contentView.loader.show(400);
 
-        let type = file.type == "application/pdf" ? "pdf" : "image";
+        const type = file.type == "application/pdf" ? "pdf" : "image";
+        const id = this.sdata.push(`files/${me}`);
+        const path = `files/${me}/${id}`;
 
-        // upload file to storage and update progress bar
-        let url = await this.sdata.uploadFile(file, "content", (e) => {
-            this.contentView.loader.progress = 0.7 * e.bytesTransferred / e.totalBytes
-        });
+        let url;
+        try {
+            // upload file to storage and update progress bar
+            url = await this.sdata.uploadFile(file, path, (e) => {
+                this.contentView.loader.progress = 0.7 * e.bytesTransferred / e.totalBytes
+            });
+        } catch (e) {
+            console.warn("file upload failed:", e);
+            this.contentView.loader.hide();
+            return;
+        }
+
+        /** @type {UserFile} */
+        const record = {name: file.name, type, url, path, size: file.size, time: Date.now()};
+        await this.sdata.set(`files/${me}/${id}`, record);
+
+        await this.shareUserFile({id, ...record});
+        await this._removeOldFiles();
+    }
+
+    /**
+     * Removes the oldest of the user's files (database and storage) so that
+     * at most MAX_USER_FILES are kept.
+     * @return {Promise<void>}
+     */
+    async _removeOldFiles() {
+        const me = this.sdata.me;
+        const files = toFileList(await this.sdata.get(`files/${me}`));
+        const old = files.slice(MAX_USER_FILES);
+        await Promise.all(old.map(async (file) => {
+            await this.sdata.set(`files/${me}/${file.id}`, null);
+            try {
+                await this.sdata.deleteFile(file.path);
+            } catch (e) {
+                console.warn(`could not delete ${file.path}:`, e);
+            }
+        }));
+    }
+
+    /**
+     * Shares one of the user's uploaded files, closing the file list.
+     * @param {UserFile} file
+     * @return {Promise<void>}
+     */
+    async shareUserFile(file) {
+        if (!file?.url) return;
+        this.contentView.fileListOpen = false;
 
         // stop any screen share, the file replaces it
         this.stopSharing();
         await this.sdata.set("content-transform", null);
-
-        // Set content info to database
         await this.sdata.set("content-info", {
-            type: type,
-            url: url,
+            type: file.type,
+            url: file.url,
             page: 1,
         });
+    }
+
+    /**
+     * The file button: stops the shared file, otherwise toggles the file
+     * list, or prompts for a file right away when the user has none.
+     * @return {Promise<void>}
+     */
+    async onFileButton() {
+        const view = this.contentView;
+        if (["pdf", "image"].includes(view.contentType)) {
+            view.fileListOpen = false;
+            await this.clearContent();
+        } else if (view.fileListOpen) {
+            view.fileListOpen = false;
+        } else if (this._files.length === 0) {
+            await this.shareFile();
+        } else {
+            view.fileListOpen = true;
+        }
     }
 
     /**
@@ -171,12 +270,6 @@ export default class ShareContent extends Features {
             console.warn(`share screen failed: ${err.name}: ${err.message}`);
             return;
         }
-
-        // open the video call in picture in picture so the call stays visible
-        // while the user is on the shared tab / window. Do this straight away,
-        // requestWindow needs the user activation from the share click, which
-        // may have expired after the picker (it then fails quietly).
-        this.openPictureInPicture();
 
         // always send an audio track so the connection keeps an audio sender
         // (the user may not have ticked "share audio")
@@ -267,6 +360,7 @@ export default class ShareContent extends Features {
         })
 
         if (input.files?.length > 0) {
+            this.contentView.fileListOpen = false;
             this.uploadFile(input.files[0])
             await this.session.openWindow("shareContent")
         }
@@ -585,8 +679,6 @@ export default class ShareContent extends Features {
             }
             this._isSharing = false;
             this.clearRemoteControl(reason);
-            // the PiP window was opened for the screen share
-            this.session.videoCall?.closePictureInPicture();
         }
     }
 
@@ -638,29 +730,6 @@ export default class ShareContent extends Features {
     }
 
     /**
-     * Opens the video call in a picture in picture window while sharing the
-     * screen. It is closed again when the screen share stops.
-     * @return {Promise<void>}
-     */
-    async openPictureInPicture() {
-        const videoCall = this.session.videoCall;
-        if (!videoCall || videoCall.pictureInPicture || this._openingPIP) return;
-        if (!("documentPictureInPicture" in window)) return;
-
-        this._openingPIP = true;
-        try {
-            await videoCall.createPictureInPicture();
-        } catch (err) {
-            // e.g. NotAllowedError when not triggered by a user gesture
-            console.warn(`picture in picture failed: ${err.name}: ${err.message}`);
-        }
-        this._openingPIP = false;
-
-        // the share stopped while the window was opening
-        if (!this._isSharing) videoCall.closePictureInPicture();
-    }
-
-    /**
      * Shares the size of each user's content area, so that everyone sees
      * the content framed with the participant's aspect ratio. On a larger
      * screen (normally the host's) the parts the participant can not see
@@ -706,6 +775,17 @@ export default class ShareContent extends Features {
 
 
         this._initialiseViewAspect();
+
+        // the local user's uploaded files (every user only sees their own)
+        this.sdata.onValue(`files/${this.sdata.me}`, (files) => {
+            this._files = toFileList(files);
+            this.contentView.fileList.files = this._files;
+        });
+
+        // the host locks / unlocks the participant's buttons
+        const tools = this.contentView.tools;
+        tools.canLock = this.sdata.me === "host";
+        this.sdata.onValue("locked", (locked) => tools.locked = locked === true);
 
         // sync the widgets (which one is displayed and each widget's state).
         // Setting .state does not dispatch "change", so this doesn't echo.

@@ -1,8 +1,8 @@
 import { SvgPlus } from "../../SvgPlus/4.js";
 import { Features } from "../features-interface.js";
 import { ContentViewer } from "./content-view.js";
-import { RTCSignaler } from "../../Utilities/WebRTC/rtc-signaler.js";
-import { ConnectionManager } from "../../Utilities/WebRTC/webrtc-base.js";
+import { RTCSignaler } from "../../Utilities/WebRTC_old/rtc-signaler.js";
+import { ConnectionManager } from "../../Utilities/WebRTC_old/webrtc-base.js";
 
 
 export default class ShareContent extends Features {

@@ -295,6 +295,17 @@ export class WhiteBoard extends SvgPlus {
         this.svgView.isPanLocked = val
     }
 
+    /** If set true prevents the user panning, zooming and resetting the
+     *  view whatever the tool (unlike isPanLocked / isZoomLocked, which
+     *  the tools set). The view can still be set programmatically.
+     * @param {boolean} val */
+    set isViewLocked(val) {
+        this.svgView.isViewLocked = val
+    }
+    get isViewLocked() {
+        return this.svgView.isViewLocked
+    }
+
     /** If set true prevents executing commands (undo, delete, setTool ...).
      *  Tools set this while the user is mid-drag.
      * @param {boolean} val */
